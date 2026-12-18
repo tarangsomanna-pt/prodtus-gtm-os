@@ -1,0 +1,125 @@
+# Prodtus GTM OS: local stack.
+# Pinned versions are recorded in docs/architecture/repository-audit.md.
+# OpenGTM runs from its own official compose file (see docs/runbooks/local-setup.md); it joins the
+# `prodtus` network so n8n can reach it as http://opengtm-nginx.
+name: prodtus
+
+x-twenty-env: &twenty-env
+  PG_DATABASE_URL: postgres://${TWENTY_PG_USER:-twenty}:${TWENTY_PG_PASSWORD:?set TWENTY_PG_PASSWORD}@twenty-db:5432/default
+  SERVER_URL: ${TWENTY_SERVER_URL:-http://localhost:3020}
+  REDIS_URL: redis://twenty-redis:6379
+  STORAGE_TYPE: local
+  ENCRYPTION_KEY: ${TWENTY_ENCRYPTION_KEY:?set TWENTY_ENCRYPTION_KEY}
+  IS_SIGN_UP_DISABLED: ${TWENTY_SIGN_UP_DISABLED:-false}
+
+services:
+  twenty-server:
+    image: twentycrm/twenty:v2.9.0
+    volumes:
+      - twenty-storage:/app/packages/twenty-server/.local-storage
+    ports:
+      - "127.0.0.1:3020:3000"
+    environment:
+      <<: *twenty-env
+      NODE_PORT: 3000
+    depends_on:
+      twenty-db: { condition: service_healthy }
+      twenty-redis: { condition: service_healthy }
+    healthcheck:
+      test: curl --fail http://localhost:3000/healthz
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    restart: unless-stopped
+    networks: [prodtus]
+
+  twenty-worker:
+    image: twentycrm/twenty:v2.9.0
+    command: ["yarn", "worker:prod"]
+    volumes:
+      - twenty-storage:/app/packages/twenty-server/.local-storage
+    environment:
+      <<: *twenty-env
+      DISABLE_DB_MIGRATIONS: "true"
+      DISABLE_CRON_JOBS_REGISTRATION: "true"
+    depends_on:
+      twenty-server: { condition: service_healthy }
+    restart: unless-stopped
+    networks: [prodtus]
+
+  twenty-db:
+    image: postgres:16-alpine
+    volumes:
+      - twenty-db:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: default
+      POSTGRES_USER: ${TWENTY_PG_USER:-twenty}
+      POSTGRES_PASSWORD: ${TWENTY_PG_PASSWORD:?set TWENTY_PG_PASSWORD}
+    healthcheck:
+      test: pg_isready -U ${TWENTY_PG_USER:-twenty} -h localhost -d default
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [prodtus]
+
+  twenty-redis:
+    image: redis:7-alpine
+    command: ["--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [prodtus]
+
+  n8n:
+    build:
+      context: .
+      dockerfile: infra/n8n/Dockerfile
+    image: prodtus/n8n:2.50.16-prodtus.1
+    ports:
+      - "127.0.0.1:5678:5678"
+    env_file: .env
+    environment:
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_LISTEN_ADDRESS: 0.0.0.0
+      N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
+      WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
+      GENERIC_TIMEZONE: ${TZ:-Asia/Kolkata}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      # Code nodes may load only the Prodtus core library and node:crypto.
+      NODE_FUNCTION_ALLOW_EXTERNAL: "@prodtus/core"
+      NODE_FUNCTION_ALLOW_BUILTIN: "crypto"
+      # Code nodes read PRODTUS_* settings from the environment. n8n blocks env access by default.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "336"
+    volumes:
+      - n8n-data:/home/node/.n8n
+    restart: unless-stopped
+    networks: [prodtus]
+
+  appsmith:
+    # Appsmith Community Edition. Started only with `--profile ui` (Phase 4).
+    image: appsmith/appsmith-ce:v2.8.3
+    profiles: ["ui"]
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - appsmith-stacks:/appsmith-stacks
+    restart: unless-stopped
+    networks: [prodtus]
+
+volumes:
+  twenty-db:
+  twenty-storage:
+  n8n-data:
+  appsmith-stacks:
+
+networks:
+  prodtus:
+    name: prodtus

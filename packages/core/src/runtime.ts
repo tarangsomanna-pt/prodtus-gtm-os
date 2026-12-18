@@ -1,0 +1,76 @@
+import { parseAllowedSheets, type IntakeEnv, type ProcessDeps } from "./intake";
+import type { IntakeSheetRef } from "./reconcile";
+import { SheetsClient, type ServiceAccount } from "./sheets";
+import { StateStore } from "./state";
+import { TwentyClient } from "./twenty";
+
+/**
+ * Builds clients from environment variables. n8n Code nodes call this with `$env`.
+ * Secrets live only in the n8n container's environment (see .env.example); they never appear in
+ * workflow JSON, execution data or Git.
+ */
+export type RuntimeEnv = Record<string, string | undefined>;
+
+function required(env: RuntimeEnv, name: string): string {
+  const v = env[name];
+  if (!v || !v.trim()) throw new Error(`Missing required setting ${name}`);
+  return v.trim();
+}
+
+export function serviceAccountFromEnv(env: RuntimeEnv): ServiceAccount | undefined {
+  const raw = env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  if (!raw) return undefined;
+  const text = raw.trim().startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
+  const sa = JSON.parse(text) as ServiceAccount;
+  if (!sa.client_email || !sa.private_key) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON lacks client_email/private_key");
+  return sa;
+}
+
+export function intakeEnvFrom(env: RuntimeEnv): IntakeEnv {
+  return {
+    hmacSecret: env.PRODTUS_HMAC_SECRET ?? "",
+    allowedSheets: parseAllowedSheets(env.PRODTUS_ALLOWED_SHEETS),
+    toleranceSeconds: env.PRODTUS_HMAC_TOLERANCE_SECONDS ? Number(env.PRODTUS_HMAC_TOLERANCE_SECONDS) : undefined,
+  };
+}
+
+export function sheetsFrom(env: RuntimeEnv): SheetsClient {
+  return new SheetsClient({
+    serviceAccount: serviceAccountFromEnv(env),
+    accessToken: env.GOOGLE_ACCESS_TOKEN || undefined,
+    baseUrl: env.GOOGLE_SHEETS_BASE_URL || undefined,
+  });
+}
+
+export function depsFrom(env: RuntimeEnv): ProcessDeps & { intakeSheets: SheetsClient } {
+  const sheets = sheetsFrom(env);
+  return {
+    store: new StateStore(sheets, required(env, "PRODTUS_STATE_SPREADSHEET_ID")),
+    twenty: new TwentyClient({ baseUrl: required(env, "TWENTY_API_URL"), apiKey: required(env, "TWENTY_API_KEY") }),
+    twentyPublicUrl: env.TWENTY_PUBLIC_URL || required(env, "TWENTY_API_URL"),
+    intakeSheets: sheets,
+  };
+}
+
+/**
+ * PRODTUS_INTAKE_SHEETS lists the intake tabs reconciliation scans, as comma-separated
+ * "spreadsheetId:sheetId:Sheet Name" entries. Every entry must also be in PRODTUS_ALLOWED_SHEETS.
+ */
+export function intakeSheetsFrom(env: RuntimeEnv): IntakeSheetRef[] {
+  return (env.PRODTUS_INTAKE_SHEETS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const [spreadsheetId, sheetId, ...name] = entry.split(":");
+      if (!spreadsheetId || !sheetId || name.length === 0) throw new Error(`Bad PRODTUS_INTAKE_SHEETS entry: ${entry}`);
+      return { spreadsheetId, sheetId: Number(sheetId), sheetName: name.join(":") };
+    });
+}
+
+/** Lowercased header map from an n8n Webhook item. */
+export function lowerHeaders(h: Record<string, unknown> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(h ?? {})) out[k.toLowerCase()] = Array.isArray(v) ? String(v[0]) : String(v);
+  return out;
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@prodtus/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prodtus integration core: event contracts, HMAC, identity, idempotency, field policy, Sheets state store and Twenty client. Loaded by n8n Code nodes.",
+  "license": "UNLICENSED",
+  "main": "dist/index.cjs",
+  "types": "src/index.ts",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist/index.cjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "esbuild": "0.25.4",
+    "typescript": "5.8.3",
+    "vitest": "3.1.3"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "prodtus-gtm-os",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Prodtus Boutique GTM Operating System: integration glue between Google Sheets, n8n, Twenty, OpenGTM and Appsmith",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build -w @prodtus/core",
+    "test": "npm test -w @prodtus/core && node --test google-apps-script/tests/*.test.mjs",
+    "typecheck": "npm run typecheck -w @prodtus/core",
+    "workflows:check": "node scripts/check-workflows.mjs",
+    "workflows:build": "node scripts/build-workflows.mjs"
+  }
+}

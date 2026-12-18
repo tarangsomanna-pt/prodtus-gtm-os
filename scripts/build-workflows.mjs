@@ -1,0 +1,233 @@
+#!/usr/bin/env node
+// Generates the n8n workflow exports in automation/n8n/workflows/ from automation/n8n/code/*.js.
+// Edit the code files, run `npm run workflows:build`, commit both. CI checks they are in sync.
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const code = (name) => readFileSync(path.join(root, "automation/n8n/code", name), "utf8");
+const out = path.join(root, "automation/n8n/workflows");
+mkdirSync(out, { recursive: true });
+
+// Stable ids so re-imports update the same workflow instead of creating copies.
+const IDS = {
+  gsheets_intake_v1: "PrdtsIntakeV1a01",
+  gsheets_reconcile_v1: "PrdtsReconcV1a01",
+  global_error_handler_v1: "PrdtsErrorV1a001",
+};
+
+const settings = (extra = {}) => ({
+  executionOrder: "v1",
+  saveManualExecutions: true,
+  saveDataSuccessExecution: "none",
+  saveDataErrorExecution: "all",
+  callerPolicy: "workflowsFromSameOwner",
+  errorWorkflow: IDS.global_error_handler_v1,
+  ...extra,
+});
+
+const codeNode = (id, name, file, position, extra = {}) => ({
+  id,
+  name,
+  type: "n8n-nodes-base.code",
+  typeVersion: 2,
+  position,
+  parameters: { mode: "runOnceForAllItems", language: "javaScript", jsCode: code(file) },
+  ...extra,
+});
+
+const intake = {
+  id: IDS.gsheets_intake_v1,
+  name: "gsheets_intake_v1",
+  active: false,
+  nodes: [
+    {
+      id: "a1b2c3d4-0001-4000-8000-000000000001",
+      name: "Signed intake webhook",
+      type: "n8n-nodes-base.webhook",
+      typeVersion: 2.3,
+      position: [0, 0],
+      webhookId: "6a0f8a52-3d0b-4c39-9c1e-0d7a1b2c3e01",
+      parameters: {
+        httpMethod: "POST",
+        path: "prodtus/gsheets-intake-v1",
+        responseMode: "responseNode",
+        options: { rawBody: true },
+      },
+    },
+    codeNode("a1b2c3d4-0001-4000-8000-000000000002", "Verify signature and claim event", "intake-verify-claim.js", [260, 0]),
+    {
+      id: "a1b2c3d4-0001-4000-8000-000000000003",
+      name: "Reply to Apps Script",
+      type: "n8n-nodes-base.respondToWebhook",
+      typeVersion: 1.5,
+      position: [520, 0],
+      parameters: {
+        respondWith: "json",
+        responseBody: "={{ JSON.stringify($json.reply.body) }}",
+        options: { responseCode: "={{ $json.reply.status }}" },
+      },
+    },
+    {
+      id: "a1b2c3d4-0001-4000-8000-000000000004",
+      name: "Owner of this event?",
+      type: "n8n-nodes-base.if",
+      typeVersion: 2.2,
+      position: [780, 0],
+      parameters: {
+        conditions: {
+          options: { caseSensitive: true, leftValue: "", typeValidation: "strict", version: 2 },
+          conditions: [
+            {
+              id: "c0nd-0001",
+              leftValue: "={{ $json.proceed }}",
+              rightValue: true,
+              operator: { type: "boolean", operation: "true", singleValue: true },
+            },
+          ],
+          combinator: "and",
+        },
+        options: {},
+      },
+    },
+    codeNode("a1b2c3d4-0001-4000-8000-000000000005", "Match and upsert in Twenty", "intake-process.js", [1040, -100]),
+    {
+      id: "a1b2c3d4-0001-4000-8000-000000000006",
+      name: "Rejected or duplicate (nothing to do)",
+      type: "n8n-nodes-base.noOp",
+      typeVersion: 1,
+      position: [1040, 100],
+      parameters: {},
+    },
+  ],
+  connections: {
+    "Signed intake webhook": { main: [[{ node: "Verify signature and claim event", type: "main", index: 0 }]] },
+    "Verify signature and claim event": { main: [[{ node: "Reply to Apps Script", type: "main", index: 0 }]] },
+    "Reply to Apps Script": { main: [[{ node: "Owner of this event?", type: "main", index: 0 }]] },
+    "Owner of this event?": {
+      main: [
+        [{ node: "Match and upsert in Twenty", type: "main", index: 0 }],
+        [{ node: "Rejected or duplicate (nothing to do)", type: "main", index: 0 }],
+      ],
+    },
+  },
+  settings: settings(),
+  meta: { prodtus: { workflow_key: "gsheets_intake_v1", version: "1.0.0" } },
+  tags: [],
+  pinData: {},
+};
+
+const reconcile = {
+  id: IDS.gsheets_reconcile_v1,
+  name: "gsheets_reconcile_v1",
+  active: false,
+  nodes: [
+    {
+      id: "a1b2c3d4-0002-4000-8000-000000000001",
+      name: "Every 15 minutes",
+      type: "n8n-nodes-base.scheduleTrigger",
+      typeVersion: 1.2,
+      position: [0, 0],
+      parameters: { rule: { interval: [{ field: "minutes", minutesInterval: 15 }] } },
+    },
+    {
+      id: "a1b2c3d4-0002-4000-8000-000000000002",
+      name: "Run now (manual)",
+      type: "n8n-nodes-base.manualTrigger",
+      typeVersion: 1,
+      position: [0, 200],
+      parameters: {},
+    },
+    {
+      id: "a1b2c3d4-0002-4000-8000-000000000004",
+      name: "Run now (webhook)",
+      type: "n8n-nodes-base.webhook",
+      typeVersion: 2.3,
+      position: [0, 400],
+      webhookId: "6a0f8a52-3d0b-4c39-9c1e-0d7a1b2c3e02",
+      parameters: { httpMethod: "POST", path: "prodtus/gsheets-reconcile-v1/run", responseMode: "responseNode", options: {} },
+    },
+    codeNode("a1b2c3d4-0002-4000-8000-000000000005", "Check action key", "check-action-key.js", [260, 400]),
+    {
+      id: "a1b2c3d4-0002-4000-8000-000000000006",
+      name: "Authorised?",
+      type: "n8n-nodes-base.if",
+      typeVersion: 2.2,
+      position: [520, 400],
+      parameters: {
+        conditions: {
+          options: { caseSensitive: true, leftValue: "", typeValidation: "strict", version: 2 },
+          conditions: [{ id: "c0nd-0002", leftValue: "={{ $json.authorised }}", rightValue: true, operator: { type: "boolean", operation: "true", singleValue: true } }],
+          combinator: "and",
+        },
+        options: {},
+      },
+    },
+    {
+      id: "a1b2c3d4-0002-4000-8000-000000000007",
+      name: "Reply 401",
+      type: "n8n-nodes-base.respondToWebhook",
+      typeVersion: 1.5,
+      position: [780, 500],
+      parameters: { respondWith: "json", responseBody: '={{ JSON.stringify({ status: "rejected", reason: "bad_action_key" }) }}', options: { responseCode: 401 } },
+    },
+    codeNode("a1b2c3d4-0002-4000-8000-000000000003", "Reconcile intake sheets", "reconcile.js", [280, 100]),
+    codeNode("a1b2c3d4-0002-4000-8000-000000000009", "Reconcile intake sheets (on request)", "reconcile.js", [780, 300]),
+    {
+      id: "a1b2c3d4-0002-4000-8000-000000000008",
+      name: "Reply with summary",
+      type: "n8n-nodes-base.respondToWebhook",
+      typeVersion: 1.5,
+      position: [1040, 300],
+      parameters: { respondWith: "allIncomingItems", options: { responseCode: 200 } },
+    },
+  ],
+  connections: {
+    "Every 15 minutes": { main: [[{ node: "Reconcile intake sheets", type: "main", index: 0 }]] },
+    "Run now (manual)": { main: [[{ node: "Reconcile intake sheets", type: "main", index: 0 }]] },
+    "Run now (webhook)": { main: [[{ node: "Check action key", type: "main", index: 0 }]] },
+    "Check action key": { main: [[{ node: "Authorised?", type: "main", index: 0 }]] },
+    "Authorised?": {
+      main: [
+        [{ node: "Reconcile intake sheets (on request)", type: "main", index: 0 }],
+        [{ node: "Reply 401", type: "main", index: 0 }],
+      ],
+    },
+    "Reconcile intake sheets (on request)": { main: [[{ node: "Reply with summary", type: "main", index: 0 }]] },
+  },
+  settings: settings(),
+  meta: { prodtus: { workflow_key: "gsheets_reconcile_v1", version: "1.0.0" } },
+  tags: [],
+  pinData: {},
+};
+
+const errorHandler = {
+  id: IDS.global_error_handler_v1,
+  name: "global_error_handler_v1",
+  active: false,
+  nodes: [
+    {
+      id: "a1b2c3d4-0003-4000-8000-000000000001",
+      name: "On workflow error",
+      type: "n8n-nodes-base.errorTrigger",
+      typeVersion: 1,
+      position: [0, 0],
+      parameters: {},
+    },
+    codeNode("a1b2c3d4-0003-4000-8000-000000000002", "Record failure in State sheet", "error-handler.js", [280, 0]),
+  ],
+  connections: {
+    "On workflow error": { main: [[{ node: "Record failure in State sheet", type: "main", index: 0 }]] },
+  },
+  settings: settings({ errorWorkflow: undefined }),
+  meta: { prodtus: { workflow_key: "global_error_handler_v1", version: "1.0.0" } },
+  tags: [],
+  pinData: {},
+};
+
+for (const wf of [intake, reconcile, errorHandler]) {
+  const file = path.join(out, `${wf.name}.json`);
+  writeFileSync(file, JSON.stringify(wf, null, 2) + "\n");
+  console.log("wrote", path.relative(root, file));
+}

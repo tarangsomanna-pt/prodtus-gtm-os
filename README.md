@@ -1,0 +1,42 @@
+# Prodtus GTM OS
+
+Internal proof of concept of Prodtus's Boutique GTM Operating System: Google Sheets intake, n8n
+workflows, Twenty as the CRM, OpenGTM for enrichment and signals, Appsmith as the operator UI
+(styled with the Prodtus design system), and a Google Sheets "State" spreadsheet as the
+integration database.
+
+This repository holds only Prodtus glue code and configuration. The upstream apps run unmodified.
+
+## Status
+- **Phases 1–2 done:** local stack, signed Sheets → Apps Script → n8n → Twenty intake, idempotency,
+  reconciliation, error handling. See [acceptance results](docs/testing/acceptance.md).
+- **Next:** Phase 3 (OpenGTM → Twenty sync), Phase 4 (Appsmith workbench; needs the design system).
+- Plan: [docs/plan/poc-plan.md](docs/plan/poc-plan.md).
+
+## Layout
+| Path | What |
+|---|---|
+| `packages/core` | TypeScript library used by n8n Code nodes: envelope schema, HMAC, identity, idempotency, field policy, Sheets + Twenty clients, intake and reconcile flows |
+| `automation/n8n/code` | Code-node source; `scripts/build-workflows.mjs` generates `automation/n8n/workflows/*.json` |
+| `google-apps-script` | The intake relay bound to the intake spreadsheet |
+| `infra/n8n` | Official n8n image + the core library (no fork) |
+| `docker-compose.yml` | Twenty, n8n, Appsmith (profile `ui`) |
+| `scripts` | setup-sheets, health-check, import-workflows, e2e |
+| `docs` | architecture, decisions, licensing, integrations, runbooks, testing |
+
+## Quick start
+See [docs/runbooks/local-setup.md](docs/runbooks/local-setup.md). In short:
+```bash
+cp .env.example .env    # fill in
+npm ci && npm run build && npm test
+docker compose up -d && ./scripts/import-workflows.sh
+node scripts/health-check.mjs
+```
+
+## Commands
+| | |
+|---|---|
+| `npm test` | Unit + flow tests (core) and Apps Script tests |
+| `npm run typecheck` | TypeScript |
+| `npm run workflows:build` / `workflows:check` | Regenerate / verify workflow exports |
+| `./scripts/e2e.sh` | End-to-end against the local stack |

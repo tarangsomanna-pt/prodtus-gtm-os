@@ -1,0 +1,61 @@
+{
+  "id": "PrdtsErrorV1a001",
+  "name": "global_error_handler_v1",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a1b2c3d4-0003-4000-8000-000000000001",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a1b2c3d4-0003-4000-8000-000000000002",
+      "name": "Record failure in State sheet",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// global_error_handler_v1: records any failed Prodtus workflow execution in the State sheet so\n// the Workflow Centre shows it. Messages are truncated; payloads are not copied.\nconst core = require('@prodtus/core');\nconst { randomUUID } = require('crypto');\n\nconst e = $input.first().json;\nconst now = new Date().toISOString();\nconst summary = String((e.execution && e.execution.error && e.execution.error.message) || 'unknown error').slice(0, 300);\nconst row = {\n  run_id: randomUUID(),\n  workflow_key: (e.workflow && e.workflow.name) || 'unknown',\n  workflow_version: '',\n  trigger_source: (e.execution && e.execution.mode) || '',\n  entity_ref: (e.execution && e.execution.lastNodeExecuted) || '',\n  status: 'failed',\n  started_at: '',\n  finished_at: now,\n  duration_ms: '',\n  correlation_id: (summary.match(/correlation ([0-9a-f-]{36})/) || [])[1] || '',\n  n8n_execution_id: (e.execution && e.execution.id) || '',\n  error_summary: summary,\n};\nif (/intake failed \\(correlation /.test(summary)) {\n  // Already recorded by the intake workflow itself, with full detail.\n  return [{ json: { recorded: false, reason: 'already_recorded', ...row } }];\n}\ntry {\n  const deps = core.depsFrom($env);\n  await deps.store.append('workflow_runs', row);\n  await deps.store.append('audit_log', {\n    ts: now, actor: 'n8n', action: 'workflow.failed', entity_type: 'workflow', entity_ref: row.workflow_key,\n    outcome: 'failed', correlation_id: row.correlation_id, details: `execution=${row.n8n_execution_id}`,\n  });\n  return [{ json: { recorded: true, ...row } }];\n} catch (err) {\n  return [{ json: { recorded: false, reason: String(err && err.message || err).slice(0, 200), ...row } }];\n}\n"
+      }
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Record failure in State sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "prodtus": {
+      "workflow_key": "global_error_handler_v1",
+      "version": "1.0.0"
+    }
+  },
+  "tags": [],
+  "pinData": {}
+}

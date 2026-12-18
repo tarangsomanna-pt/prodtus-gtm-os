@@ -1,0 +1,258 @@
+{
+  "id": "PrdtsReconcV1a01",
+  "name": "gsheets_reconcile_v1",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000001",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Run now (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000004",
+      "name": "Run now (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "6a0f8a52-3d0b-4c39-9c1e-0d7a1b2c3e02",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "prodtus/gsheets-reconcile-v1/run",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000005",
+      "name": "Check action key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        400
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Manual-run webhook guard: only callers holding PRODTUS_ACTION_KEY (Appsmith's server-side\n// datasource, an operator's script) may start this workflow. Constant-time comparison.\nconst { timingSafeEqual } = require('crypto');\nconst core = require('@prodtus/core');\n\nconst expected = String($env.PRODTUS_ACTION_KEY || '');\nconst given = String(core.lowerHeaders($input.first().json.headers)['x-prodtus-action-key'] || '');\nconst ok = expected.length >= 32 && given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));\nreturn [{ json: { authorised: ok } }];\n"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000006",
+      "name": "Authorised?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c0nd-0002",
+              "leftValue": "={{ $json.authorised }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000007",
+      "name": "Reply 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        780,
+        500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: \"rejected\", reason: \"bad_action_key\" }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000003",
+      "name": "Reconcile intake sheets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// gsheets_reconcile_v1: re-deliver ready rows that the Apps Script path missed. Uses the same\n// idempotency keys as the webhook, so it never duplicates a webhook outcome.\nconst core = require('@prodtus/core');\nconst { randomUUID } = require('crypto');\n\nconst deps = core.depsFrom($env);\nconst started = new Date();\nconst out = [];\nlet failed = 0;\nfor (const ref of core.intakeSheetsFrom($env)) {\n  const results = await core.reconcileIntakeSheet(deps, ref, { executionId: $execution.id, maxRows: 40 });\n  const count = (action) => results.filter((r) => r.action === action).length;\n  failed += results.filter((r) => r.status === 'failed').length;\n  out.push({\n    json: {\n      sheet: ref.sheetName,\n      processed: count('processed'),\n      skipped_synced: count('skipped_synced'),\n      repaired_or_duplicate: count('duplicate'),\n      dead_letter: count('dead_letter'),\n      invalid: count('invalid'),\n      results: results.map((r) => ({ row: r.row, action: r.action, status: r.status || null })),\n    },\n  });\n}\nconst finished = new Date();\nawait deps.store.append('workflow_runs', {\n  run_id: randomUUID(), workflow_key: core.RECONCILE_WORKFLOW_KEY, workflow_version: '1.0.0', trigger_source: 'schedule',\n  entity_ref: '', status: failed ? 'failed' : 'succeeded', started_at: started.toISOString(), finished_at: finished.toISOString(),\n  duration_ms: finished - started, correlation_id: '', n8n_execution_id: $execution.id,\n  error_summary: failed ? `${failed} row(s) failed; see event_receipts` : '',\n});\nreturn out.length ? out : [{ json: { note: 'No intake sheets configured in PRODTUS_INTAKE_SHEETS' } }];\n"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000009",
+      "name": "Reconcile intake sheets (on request)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// gsheets_reconcile_v1: re-deliver ready rows that the Apps Script path missed. Uses the same\n// idempotency keys as the webhook, so it never duplicates a webhook outcome.\nconst core = require('@prodtus/core');\nconst { randomUUID } = require('crypto');\n\nconst deps = core.depsFrom($env);\nconst started = new Date();\nconst out = [];\nlet failed = 0;\nfor (const ref of core.intakeSheetsFrom($env)) {\n  const results = await core.reconcileIntakeSheet(deps, ref, { executionId: $execution.id, maxRows: 40 });\n  const count = (action) => results.filter((r) => r.action === action).length;\n  failed += results.filter((r) => r.status === 'failed').length;\n  out.push({\n    json: {\n      sheet: ref.sheetName,\n      processed: count('processed'),\n      skipped_synced: count('skipped_synced'),\n      repaired_or_duplicate: count('duplicate'),\n      dead_letter: count('dead_letter'),\n      invalid: count('invalid'),\n      results: results.map((r) => ({ row: r.row, action: r.action, status: r.status || null })),\n    },\n  });\n}\nconst finished = new Date();\nawait deps.store.append('workflow_runs', {\n  run_id: randomUUID(), workflow_key: core.RECONCILE_WORKFLOW_KEY, workflow_version: '1.0.0', trigger_source: 'schedule',\n  entity_ref: '', status: failed ? 'failed' : 'succeeded', started_at: started.toISOString(), finished_at: finished.toISOString(),\n  duration_ms: finished - started, correlation_id: '', n8n_execution_id: $execution.id,\n  error_summary: failed ? `${failed} row(s) failed; see event_receipts` : '',\n});\nreturn out.length ? out : [{ json: { note: 'No intake sheets configured in PRODTUS_INTAKE_SHEETS' } }];\n"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000008",
+      "name": "Reply with summary",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1040,
+        300
+      ],
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Reconcile intake sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (manual)": {
+      "main": [
+        [
+          {
+            "node": "Reconcile intake sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (webhook)": {
+      "main": [
+        [
+          {
+            "node": "Check action key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check action key": {
+      "main": [
+        [
+          {
+            "node": "Authorised?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authorised?": {
+      "main": [
+        [
+          {
+            "node": "Reconcile intake sheets (on request)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reconcile intake sheets (on request)": {
+      "main": [
+        [
+          {
+            "node": "Reply with summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "PrdtsErrorV1a001"
+  },
+  "meta": {
+    "prodtus": {
+      "workflow_key": "gsheets_reconcile_v1",
+      "version": "1.0.0"
+    }
+  },
+  "tags": [],
+  "pinData": {}
+}
