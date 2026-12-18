@@ -5,7 +5,7 @@ import type { SheetsClient, Row } from "./sheets";
  * Only n8n's service account writes here. Column lists are the contract; scripts/setup-sheets.mjs
  * creates tabs and header rows from this file, and readers map by header name.
  */
-export const STATE_SCHEMA_VERSION = "4";
+export const STATE_SCHEMA_VERSION = "5";
 
 export const STATE_TABS = {
   event_receipts: [
@@ -47,6 +47,18 @@ export const STATE_TABS = {
   suppression: [
     "suppression_id", "kind", "value", "reason", "source", "status", "created_at", "created_by", "lifted_at", "lifted_by", "correlation_id",
   ],
+  // v5: outbound (Phase 6). A brief is the evidence pack a draft was written from.
+  briefs: ["brief_id", "created_at", "created_by", "company_id", "person_id", "content", "correlation_id"],
+  // One row per message. Status machine in outbound.ts; approval is bound to content_hash.
+  outreach: [
+    "outreach_id", "created_at", "created_by", "company_id", "company_name", "domain", "person_id", "contact_name", "email",
+    "subject", "body", "origin", "brief_id", "status", "content_hash", "approved_hash", "approved_by", "approved_at",
+    "decision_note", "sent_at", "provider", "provider_message_id", "last_event", "last_event_at", "updated_at", "updated_by", "correlation_id",
+  ],
+  // Send claims: first writer wins, and a claim that never finished is never retried automatically.
+  outbound_sends: ["idempotency_key", "claim_token", "outreach_id", "status", "claimed_at", "finished_at", "provider_message_id", "error"],
+  // Provider webhook events, deduplicated by dedupe_key.
+  outbound_events: ["dedupe_key", "provider", "outreach_id", "provider_message_id", "email_hash", "event", "outcome", "occurred_at", "received_at", "reason"],
   audit_log: ["ts", "actor", "action", "entity_type", "entity_ref", "outcome", "correlation_id", "details"],
   config: ["key", "value", "description"],
 } as const;

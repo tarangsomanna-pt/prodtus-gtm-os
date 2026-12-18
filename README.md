@@ -16,6 +16,8 @@ This repository holds only Prodtus glue code and configuration. The upstream app
   Accounts, Signals, Workflow centre ([runbook](docs/runbooks/appsmith.md), ADR 0007).
 - **Phase 5 done:** explainable ICP scoring (versioned rules, reasons, disqualifiers, suppression)
   and deduplicated buying signals from OpenGTM ([how it works](docs/integrations/icp-and-signals.md), ADR 0008).
+- **Phase 6 done:** grounded briefs, template drafts, approval state machine, Brevo connector,
+  provider events and a do-not-contact list that blocks every send ([how it works](docs/integrations/outbound.md), ADR 0009).
 - Decisions taken while the owner was away, and questions for them: [open questions](docs/plan/open-questions.md).
 - Plan: [docs/plan/poc-plan.md](docs/plan/poc-plan.md).
 

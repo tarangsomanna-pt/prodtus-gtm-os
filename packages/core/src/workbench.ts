@@ -9,6 +9,8 @@ import type { Row } from "./sheets";
 import type { TwentyCompany } from "./twenty";
 import { ICP_RULES_V1, type IcpRules } from "./icp";
 import { latestScores, parseIcpReasons, scoreCompanies } from "./icpScoring";
+import { DEFAULT_FOOTER, type OutboundConfig } from "./outbound";
+import { createDraft, outboundView, outreachAction, suppressionAction } from "./outboundActions";
 
 /**
  * Read models and operator actions for the Appsmith workbench (Phase 4).
@@ -28,10 +30,13 @@ export const WORKFLOW_CATALOGUE: WorkflowInfo[] = [
   { key: "gsheets_reconcile_v1", name: "Sheets reconciliation", trigger: "Every 15 minutes", runnable: true, description: "Re-sends ready rows the relay missed and retries failed ones. Never duplicates." },
   { key: "opengtm_prospect_sync_v1", name: "OpenGTM sync", trigger: "Every 10 minutes", runnable: true, description: "Approved OpenGTM rows fill empty fields in Twenty, with provenance." },
   { key: "icp_scoring_v1", name: "ICP scoring", trigger: "Every hour", runnable: true, description: "Scores every account against the versioned ICP rules, with reasons, and writes the score to Twenty." },
+  { key: "provider_event_ingestion_v1", name: "Email provider events", trigger: "Provider webhook, per event", runnable: false, description: "Delivery, bounce, complaint and unsubscribe events update messages and the do-not-contact list." },
   { key: "global_error_handler_v1", name: "Error handler", trigger: "When any workflow fails", runnable: false, description: "Records crashed runs so they show here." },
 ];
 
 const DAY = 24 * 60 * 60 * 1000;
+/** Outbound settings when the server passes none: nothing can be sent. */
+export const NO_OUTBOUND: OutboundConfig = { sendingEnabled: false, requireSecondApprover: false, footer: DEFAULT_FOOTER };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // ── Prospects: one entry per source record, from event_receipts ────────────────────────────────
@@ -128,10 +133,10 @@ const within = (iso: string | undefined, since: number) => Boolean(iso) && Date.
 export type Kpi = { id: string; label: string; value: number | null; note: string; available: boolean };
 
 export type ViewRequest = { view: string; params?: Record<string, unknown> };
-export type ViewContext = { now?: Date; openGtmConfigured?: boolean; intakeSheetsConfigured?: boolean };
+export type ViewContext = { now?: Date; openGtmConfigured?: boolean; intakeSheetsConfigured?: boolean; outbound?: OutboundConfig };
 
 const ViewRequestSchema = z.object({
-  view: z.enum(["overview", "prospects", "accounts", "account", "signals", "workflows"]),
+  view: z.enum(["overview", "prospects", "accounts", "account", "signals", "workflows", "outbound"]),
   params: z.record(z.unknown()).optional(),
 });
 
@@ -159,6 +164,8 @@ export async function workbenchView(deps: ProcessDeps, req: unknown, ctx: ViewCo
       return { ok: true, view, generatedAt, ...(await account(deps, params, now)) };
     case "signals":
       return { ok: true, view, generatedAt, ...(await signals(deps, params, now)) };
+    case "outbound":
+      return { ok: true, view, generatedAt, ...(await outboundView(deps, params, ctx.outbound ?? NO_OUTBOUND)) };
     case "workflows":
       return { ok: true, view, generatedAt, ...(await workflows(deps, params, now, ctx)) };
   }
@@ -167,9 +174,9 @@ export async function workbenchView(deps: ProcessDeps, req: unknown, ctx: ViewCo
 async function overview(deps: ProcessDeps, params: Record<string, unknown>, now: Date, ctx: ViewContext) {
   const days = int(params.days, 7, 1, 90);
   const since = now.getTime() - days * DAY;
-  const t = await deps.store.tabs(["event_receipts", "workflow_runs", "review_queue", "conflicts", "signals", "icp_scores"] as const).catch(async () =>
-    // A State sheet set up before Phase 5 has no signals or icp_scores tab yet.
-    ({ ...(await deps.store.tabs(["event_receipts", "workflow_runs", "review_queue", "conflicts"] as const)), signals: [] as Row[], icp_scores: [] as Row[] }),
+  const t = await deps.store.tabs(["event_receipts", "workflow_runs", "review_queue", "conflicts", "signals", "icp_scores", "outreach"] as const).catch(async () =>
+    // A State sheet set up before Phases 5-6 lacks the newer tabs.
+    ({ ...(await deps.store.tabs(["event_receipts", "workflow_runs", "review_queue", "conflicts"] as const)), signals: [] as Row[], icp_scores: [] as Row[], outreach: [] as Row[] }),
   );
   const list = prospectsFromReceipts(t.event_receipts, deps.twentyPublicUrl, now);
   let accountsTotal: number | null = null;
@@ -196,12 +203,13 @@ async function overview(deps: ProcessDeps, params: Record<string, unknown>, now:
     { id: "review", label: "Waiting for review", value: openReview.length + openConflicts.length + pendingSignals.length, note: `${plural(openReview.length, "record")}, ${plural(openConflicts.length, "field conflict")}, ${plural(pendingSignals.length, "possible duplicate signal")}`, available: true },
     { id: "attention", label: "Syncs needing attention", value: attention.length, note: "Failed, retrying or stopped", available: true },
     { id: "signals", label: `New signals, last ${days} days`, value: newSignals.length, note: "From OpenGTM signal columns", available: true },
+    { id: "approvals", label: "Messages waiting for approval", value: t.outreach.filter((o) => o.status === "pending_approval").length, note: `${plural(t.outreach.filter((o) => o.status === "approved").length, "approved message")} ready to send`, available: true },
     { id: "runs_failed", label: `Failed workflow runs, last ${days} days`, value: runsFailed.length, note: "See Workflow centre", available: true },
   ];
   const unavailable = [
     { label: "Contacts with verified email", reason: "Needs an email verification provider in OpenGTM; none is configured." },
-    { label: "Open opportunities and pipeline", reason: "Opportunities are managed in Twenty; shown here from Phase 6." },
-    { label: "Overdue next steps", reason: "Next actions arrive with the account lifecycle in Phase 6." },
+    { label: "Open opportunities and pipeline", reason: "Opportunities live in Twenty and are not mirrored into the workbench in the POC (roadmap)." },
+    { label: "Overdue next steps", reason: "Next actions and due dates are not tracked in the POC yet (roadmap)." },
   ];
 
   // Outcomes per day for the last 14 days (the "is the pipe healthy" chart).
@@ -492,7 +500,11 @@ const ActionRequest = z
   .object({
     request_id: z.string().uuid(),
     actor: z.string().trim().min(3).max(200),
-    action: z.enum(["review.resolve", "conflict.resolve", "event.release", "workflow.run", "signal.review", "icp.rescore"]),
+    action: z.enum([
+      "review.resolve", "conflict.resolve", "event.release", "workflow.run", "signal.review", "icp.rescore",
+      "outreach.draft", "outreach.update", "outreach.submit", "outreach.approve", "outreach.reject", "outreach.cancel", "outreach.send",
+      "outreach.resolve_unknown", "outreach.outcome", "suppression.add", "suppression.lift",
+    ]),
     entity_ref: z.string().trim().min(1).max(300),
     payload: z.record(z.unknown()).default({}),
   })
@@ -503,7 +515,7 @@ export type ActionReply = { ok: boolean; status: "done" | "duplicate" | "rejecte
 /** Starts a runnable workflow in-process and returns its summary. Provided by the n8n Code node. */
 export type WorkflowRunners = Partial<Record<string, (ctx: { actor: string; requestId: string }) => Promise<Record<string, unknown>>>>;
 
-export async function workbenchAction(deps: ProcessDeps, raw: unknown, ctx: { now?: () => Date; runners?: WorkflowRunners; icpRules?: IcpRules } = {}): Promise<ActionReply> {
+export async function workbenchAction(deps: ProcessDeps, raw: unknown, ctx: { now?: () => Date; runners?: WorkflowRunners; icpRules?: IcpRules; outbound?: OutboundConfig } = {}): Promise<ActionReply> {
   const parsed = ActionRequest.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, status: "rejected", message: `Bad request: ${issuesOf(parsed).join("; ")}` };
@@ -546,6 +558,18 @@ export async function workbenchAction(deps: ProcessDeps, raw: unknown, ctx: { no
         entityType = "company";
         reply = await rescore(deps, req, ctx.icpRules ?? ICP_RULES_V1, clock);
         break;
+      case "outreach.draft":
+        entityType = "company";
+        reply = await createDraft(deps, req, ctx.outbound ?? NO_OUTBOUND, clock());
+        break;
+      case "suppression.add":
+      case "suppression.lift":
+        entityType = "suppression";
+        reply = await suppressionAction(deps, req.action, req, clock());
+        break;
+      default:
+        entityType = "outreach";
+        reply = await outreachAction(deps, req.action, req, ctx.outbound ?? NO_OUTBOUND, clock());
     }
   } catch (e) {
     reply = { ok: false, status: "failed", message: `Failed: ${(e as Error).message}` };

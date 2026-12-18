@@ -81,7 +81,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// workbench_api_v1 (view): read-only data for the Appsmith workbench. Body: {view, params}.\nconst core = require('@prodtus/core');\nconst body = $('View (webhook)').first().json.body || {};\nconst deps = core.depsFrom($env);\nconst ctx = { openGtmConfigured: core.openGtmConfigured($env), intakeSheetsConfigured: core.intakeSheetsFrom($env).length > 0 };\ntry {\n  return [{ json: await core.workbenchView(deps, body, ctx) }];\n} catch (e) {\n  // Shown in the workbench as an error state; details stay in n8n.\n  return [{ json: { ok: false, error: 'unavailable', message: 'Could not load this view: ' + String(e.message).slice(0, 200) } }];\n}\n"
+        "jsCode": "// workbench_api_v1 (view): read-only data for the Appsmith workbench. Body: {view, params}.\nconst core = require('@prodtus/core');\nconst body = $('View (webhook)').first().json.body || {};\nconst deps = core.depsFrom($env);\nconst ctx = { openGtmConfigured: core.openGtmConfigured($env), intakeSheetsConfigured: core.intakeSheetsFrom($env).length > 0, outbound: core.outboundFrom($env) };\ntry {\n  return [{ json: await core.workbenchView(deps, body, ctx) }];\n} catch (e) {\n  // Shown in the workbench as an error state; details stay in n8n.\n  return [{ json: { ok: false, error: 'unavailable', message: 'Could not load this view: ' + String(e.message).slice(0, 200) } }];\n}\n"
       }
     },
     {
@@ -196,7 +196,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// workbench_api_v1 (action): allowlisted operator actions. Body: {request_id, actor, action, entity_ref, payload}.\n// Idempotent on request_id; reports success only after reading the change back (see @prodtus/core workbench.ts).\nconst core = require('@prodtus/core');\nconst body = $('Action (webhook)').first().json.body || {};\nconst deps = core.depsFrom($env);\nconst runCtx = (r) => ({ executionId: $execution.id, trigger: 'workbench', correlationId: r.requestId });\nconst runners = {\n  gsheets_reconcile_v1: (r) => core.runReconcile($env, runCtx(r)),\n  icp_scoring_v1: (r) => core.runIcpScoring($env, runCtx(r)),\n};\nif (core.openGtmConfigured($env)) runners.opengtm_prospect_sync_v1 = (r) => core.runOpenGtmSync($env, runCtx(r));\nreturn [{ json: await core.workbenchAction(deps, body, { runners, icpRules: core.icpRulesFrom($env.ICP_RULES_JSON) }) }];\n"
+        "jsCode": "// workbench_api_v1 (action): allowlisted operator actions. Body: {request_id, actor, action, entity_ref, payload}.\n// Idempotent on request_id; reports success only after reading the change back (see @prodtus/core workbench.ts).\nconst core = require('@prodtus/core');\nconst body = $('Action (webhook)').first().json.body || {};\nconst deps = core.depsFrom($env);\nconst runCtx = (r) => ({ executionId: $execution.id, trigger: 'workbench', correlationId: r.requestId });\nconst runners = {\n  gsheets_reconcile_v1: (r) => core.runReconcile($env, runCtx(r)),\n  icp_scoring_v1: (r) => core.runIcpScoring($env, runCtx(r)),\n};\nif (core.openGtmConfigured($env)) runners.opengtm_prospect_sync_v1 = (r) => core.runOpenGtmSync($env, runCtx(r));\nreturn [{ json: await core.workbenchAction(deps, body, { runners, icpRules: core.icpRulesFrom($env.ICP_RULES_JSON), outbound: core.outboundFrom($env) }) }];\n"
       }
     },
     {

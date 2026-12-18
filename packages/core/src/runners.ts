@@ -3,7 +3,9 @@ import { OPENGTM_WORKFLOW_KEY, syncOpenGtm } from "./opengtm";
 import { RECONCILE_WORKFLOW_KEY, reconcileIntakeSheet } from "./reconcile";
 import { ICP_WORKFLOW_KEY, scoreCompanies } from "./icpScoring";
 import { icpRulesFrom } from "./icp";
-import { depsFrom, intakeSheetsFrom, openGtmFrom, type RuntimeEnv } from "./runtime";
+import { timingSafeEqual } from "node:crypto";
+import { ingestProviderEvents } from "./outbound";
+import { depsFrom, providerFrom, lowerHeaders, intakeSheetsFrom, openGtmFrom, type RuntimeEnv } from "./runtime";
 
 /**
  * Whole-workflow runs shared by the scheduled n8n workflows and the workbench's "Run now".
@@ -97,4 +99,23 @@ export async function runIcpScoring(env: RuntimeEnv, ctx: RunCtx & { companyIds?
     skipped_no_domain: count("skipped_no_domain"), failed, bands,
     results: results.filter((r) => r.action !== "unchanged").slice(0, 50).map((r) => ({ company: r.companyId, domain: r.domain, action: r.action, score: r.score ?? null, band: r.band ?? null, error: r.error ?? null })),
   };
+}
+
+/**
+ * provider_event_ingestion_v1: a provider webhook. The shared secret travels in the
+ * x-prodtus-webhook-token header (Brevo: "headers" on the webhook). Returns an HTTP status and body.
+ */
+export async function runProviderEvents(env: RuntimeEnv, item: { headers?: Record<string, unknown>; body?: unknown }): Promise<{ status: number; body: Record<string, unknown> }> {
+  const expected = env.PROVIDER_WEBHOOK_TOKEN ?? "";
+  const got = lowerHeaders(item.headers)["x-prodtus-webhook-token"] ?? "";
+  if (expected.length < 24) return { status: 503, body: { status: "rejected", reason: "webhook_not_configured" } };
+  const a = Buffer.from(got);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return { status: 401, body: { status: "rejected", reason: "bad_token" } };
+  const provider = providerFrom(env);
+  if (!provider) return { status: 503, body: { status: "rejected", reason: "no_provider" } };
+  const events = provider.parseEvents(item.body);
+  const res = await ingestProviderEvents(depsFrom(env), events);
+  // Only after the events are stored does the provider get a 200; on error n8n answers 500 and the provider retries.
+  return { status: 200, body: { status: "stored", ...res } };
 }

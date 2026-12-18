@@ -161,7 +161,7 @@ Appsmith can't load an arbitrary CSS framework across the whole app. Plan once y
 | 3 CRM + prospect sync | Twenty custom fields script, safe upsert + field policy, `opengtm_prospect_sync_v1` (approved OpenGTM rows → Twenty), duplicate candidates | M | OpenGTM export lands in Twenty with provenance; re-import is safe. **Done 2026-12-18** (ADR 0006); ambiguous matches go to `review_queue` (the duplicate-candidate UI is Phase 4) |
 | 4 Appsmith workbench | Prodtus theme, Overview, Prospecting queue, Accounts, Signals, Workflow Centre | L | Daily review + intake journey works without touching sheets by hand. **Done 2026-12-18** (ADR 0007) |
 | 5 ICP + signals | Scoring sub-workflow + fixtures, signal ingestion/dedupe, review actions | M | Fixtures pass; disqualifiers work. **Done 2026-12-18** (ADR 0008) |
-| 6 Outbound + approvals | Brief, approval state machine, one provider, suppression, event ingestion | L | No send without approval; suppression blocks |
+| 6 Outbound + approvals | Brief, approval state machine, one provider, suppression, event ingestion | L | No send without approval; suppression blocks. **Done 2026-12-18** (ADR 0009) |
 | 7 Hardening | Retry/dead-letter tests, backup/restore, runbooks, secret scan | M | Another engineer can deploy and recover |
 
 The first demo is the spec's acceptance anchor: a row in the intake sheet becomes one Twenty record, Appsmith shows the outcome and record link, and retry/reconcile do not duplicate it.

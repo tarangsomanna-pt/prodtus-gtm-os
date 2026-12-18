@@ -78,7 +78,7 @@ services:
     build:
       context: .
       dockerfile: infra/n8n/Dockerfile
-    image: prodtus/n8n:2.50.16-prodtus.5
+    image: prodtus/n8n:2.50.16-prodtus.6
     ports:
       - "127.0.0.1:5678:5678"
     env_file: .env

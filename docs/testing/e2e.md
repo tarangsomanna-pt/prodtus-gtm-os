@@ -42,3 +42,20 @@ runs reconciliation once (a repeated request is a duplicate) and the run shows u
 
 The pages themselves were checked in headless Chrome against a local Appsmith (see
 docs/runbooks/appsmith.md); that check is manual.
+
+## Outbound (Phase 6)
+
+Start the Brevo test double and point the local n8n at it (local `.env` only):
+
+```bash
+docker run -d --name brevo-fake --network prodtus -v "$PWD":/app:ro -w /app node:22-alpine node test/e2e/brevo-fake-server.mjs
+# .env: OUTBOUND_PROVIDER=brevo BREVO_API_KEY=local-fake BREVO_API_URL=http://brevo-fake:8098/v3
+#       OUTBOUND_FROM_EMAIL=team@prodtus.example OUTBOUND_SENDING_ENABLED=true PROVIDER_WEBHOOK_TOKEN=<random>
+docker compose up -d n8n && ./scripts/import-workflows.sh
+./scripts/e2e-outbound.sh
+```
+
+It drafts from a synthetic contact, checks an unapproved send is refused, approves and sends once,
+refuses a resend, posts delivered (twice) and unsubscribed events to the provider webhook, checks the
+do-not-contact list and the Twenty flag, and confirms a new approved message to that contact is
+blocked with nothing sent.

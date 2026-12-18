@@ -14,6 +14,11 @@ choice would normally go to them, it was made here, recorded, and is reversible.
 | D6 | 5 | Accounts with less than 60% of the score backed by data get "Not enough data" instead of a letter. | Spec: missing data is unknown, not zero. | Yes: `minCoverage` in the rules. |
 | D7 | 5 | Scoring overwrites its own Twenty fields (score, band, reasons). | They are computed outputs, not CRM data; marked "Do not edit". | Yes. |
 | D8 | 5 | Signals are deduplicated over 30 days; near matches (60% shared title words) go to review; only signals from the last 90 days count. | Spec asks for URL + entity + category + window dedupe with review for uncertain cases. | Yes: constants in `signals.ts`. |
+| D9 | 6 | Brevo is the one provider (ADR 0009). | Simple API key, custom webhook headers, echoes our message id. Spec lists it first. | Yes: `OutboundProvider` adapter. |
+| D10 | 6 | The author may approve their own message unless `OUTBOUND_REQUIRE_SECOND_APPROVER=true`. | Small team; approval is still a separate explicit step bound to the exact text. | Yes: env setting. |
+| D11 | 6 | Sending is off by default (`OUTBOUND_SENDING_ENABLED`). | Spec: no default autonomous sending. | Yes. |
+| D12 | 6 | Drafts come from a template filled with brief facts, not from an LLM. | No model key configured; spec wants AI only where it clearly helps. | Yes: draft text is just a field. |
+| D13 | 6 | Unknown send results are never retried automatically; a person checks the provider log. | Brevo has no idempotency key; a retry could double-send. | No (safety rule). |
 
 ## Questions for you
 1. Who should have access to the workbench, and should anyone be read-only? (D2)
@@ -21,3 +26,7 @@ choice would normally go to them, it was made here, recorded, and is reversible.
 3. Which Appsmith URL will operators use (hostname for HTTPS)? Needed before real deployment.
 4. Who is the ideal customer? Please confirm or correct the D5 targets: industries, company size, countries, revenue range, tools they use, and any industries or countries you never sell to.
 5. Which job titles count as decision-makers for contact coverage? (Default: founder, CEO, chief, head of, VP, director, revenue, growth, sales, marketing.)
+6. Which email provider do you want to use, and from which sender address and domain? (Brevo is built; the domain needs SPF/DKIM/DMARC set up in the provider.)
+7. Should a second person always approve outbound messages? (D10)
+8. What one sentence should the draft template use to describe Prodtus (`OUTBOUND_PITCH`)?
+9. Do you need consent / lawful-basis fields on contacts (for example for UK/EU prospects) before any send?

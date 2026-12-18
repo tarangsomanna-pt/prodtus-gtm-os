@@ -2,7 +2,7 @@
 const core = require('@prodtus/core');
 const body = $('View (webhook)').first().json.body || {};
 const deps = core.depsFrom($env);
-const ctx = { openGtmConfigured: core.openGtmConfigured($env), intakeSheetsConfigured: core.intakeSheetsFrom($env).length > 0 };
+const ctx = { openGtmConfigured: core.openGtmConfigured($env), intakeSheetsConfigured: core.intakeSheetsFrom($env).length > 0, outbound: core.outboundFrom($env) };
 try {
   return [{ json: await core.workbenchView(deps, body, ctx) }];
 } catch (e) {

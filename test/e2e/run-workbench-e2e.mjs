@@ -18,7 +18,7 @@ check("view endpoint refuses a wrong key", (await post("view", { view: "overview
 check("action endpoint refuses a wrong key", (await post("action", {}, "y".repeat(48))).status === 401);
 
 const o = (await post("view", { view: "overview" })).body;
-check("overview returns live KPIs", o?.ok === true && Array.isArray(o.kpis) && o.kpis.length === 7, o && o.kpis?.map((k) => `${k.id}=${k.value}`).join(" "));
+check("overview returns live KPIs", o?.ok === true && Array.isArray(o.kpis) && o.kpis.length === 8, o && o.kpis?.map((k) => `${k.id}=${k.value}`).join(" "));
 check("overview labels untracked numbers instead of inventing them", o?.unavailable?.some((u) => u.label === "Contacts with verified email") && o.kpis.some((k) => k.id === "icp"));
 
 const p = (await post("view", { view: "prospects", params: { limit: 5 } })).body;
@@ -30,7 +30,7 @@ const d = (await post("view", { view: "account", params: { id: a.items[0].id } }
 check("account detail has provenance and sources", d?.found === true && Array.isArray(d.provenance) && Array.isArray(d.sources));
 
 const w = (await post("view", { view: "workflows" })).body;
-check("workflow centre shows health and the allowlisted catalogue", w?.health?.twenty?.ok === true && w.catalogue.length === 5 && w.catalogue.some((c) => c.key === "icp_scoring_v1" && c.runnable));
+check("workflow centre shows health and the allowlisted catalogue", w?.health?.twenty?.ok === true && w.catalogue.length === 6 && w.catalogue.some((c) => c.key === "icp_scoring_v1" && c.runnable));
 
 check("unknown view is rejected", (await post("view", { view: "users" })).body?.error === "bad_request");
 check("unknown action is rejected", (await post("action", { request_id: randomUUID(), actor: "ops@example.com", action: "company.delete", entity_ref: "x", payload: {} })).body?.status === "rejected");

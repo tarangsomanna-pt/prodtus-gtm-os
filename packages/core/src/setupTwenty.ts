@@ -22,6 +22,8 @@ export const TWENTY_CUSTOM_FIELDS: Record<"company" | "person", Array<{ name: st
     { name: "prodtusSource", label: "Prodtus source", type: "TEXT", description: "System that last synced this record." },
     { name: "prodtusSourceRef", label: "Prodtus source ref", type: "TEXT", description: "Source record reference." },
     { name: "prodtusEmailStatus", label: "Email status", type: "TEXT", description: "Verification status from enrichment." },
+    { name: "prodtusDoNotContact", label: "Do not contact", type: "TEXT", description: "Why this person must not be emailed (unsubscribe, bounce, complaint, manual). Blocks every send." },
+    { name: "prodtusDoNotContactAt", label: "Do not contact since", type: "DATE_TIME", description: "When the do-not-contact flag was set." },
   ],
 };
 

@@ -10,6 +10,7 @@
     { id: "prospects", label: "Prospecting queue", appsmith: "Prospecting queue" },
     { id: "accounts", label: "Accounts", appsmith: "Accounts" },
     { id: "signals", label: "Signals", appsmith: "Signals" },
+    { id: "outbound", label: "Outbound", appsmith: "Outbound" },
     { id: "workflows", label: "Workflow centre", appsmith: "Workflow centre" },
   ];
 
@@ -113,6 +114,23 @@
     band_insufficient_data: ["muted", "alert", "Not enough data"],
     band_disqualified: ["error", "x", "Disqualified"],
     band_suppressed: ["error", "x", "Do not contact"],
+    draft: ["muted", "info", "Draft"],
+    pending_approval: ["warning", "clock", "Waiting for approval"],
+    approved: ["success", "check", "Approved"],
+    rejected: ["error", "x", "Rejected"],
+    cancelled: ["muted", "info", "Cancelled"],
+    sending: ["info", "clock", "Sending"],
+    sent: ["info", "check", "Sent"],
+    delivered: ["success", "check", "Delivered"],
+    send_failed: ["error", "x", "Not sent"],
+    send_unknown: ["warning", "alert", "Check provider"],
+    blocked: ["error", "x", "Blocked"],
+    bounced: ["error", "x", "Bounced"],
+    complained: ["error", "x", "Spam complaint"],
+    unsubscribed: ["muted", "x", "Unsubscribed"],
+    replied: ["success", "check", "Replied"],
+    meeting_booked: ["success", "check", "Meeting booked"],
+    not_interested: ["muted", "info", "Not interested"],
   };
   function status(key, label) {
     var s = STATES[key] || ["muted", "info", key || "—"];
@@ -165,7 +183,11 @@
     var a = model.action;
     if (ui.pending && a && a.request_id === ui.pending.id && !model.actionLoading) {
       ui.toast = { ok: !!a.ok, text: a.message || (a.ok ? "Done." : "Something went wrong.") };
+      var done = ui.pending;
       ui.pending = null;
+      if (a.ok && done.action === "outreach.draft" && a.result && a.result.outreach_id) {
+        trigger("onNavigate", { page: "Outbound", query: { status: "drafts", id: a.result.outreach_id } });
+      }
       setTimeout(function () { ui.toast = null; render(); }, 6000);
       load(ui.params);
       if (ui.selected) trigger("onDetail", { params: { id: ui.selected } });
@@ -459,7 +481,8 @@
         h("p", { class: "wb-meta" }, "Rules " + d.icp.ruleVersion + (d.icp.coverage !== null ? " · " + Math.round(d.icp.coverage * 100) + "% of the score has data" : "") + " · scored ", when(d.icp.scoredAt))) : null,
       h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Contacts (" + d.people.length + ")"),
         d.people.length ? h("ul", { class: "wb-list" }, d.people.map(function (p) {
-          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, p.name || p.email), h("div", { class: "wb-cell-sub" }, [p.title, p.email].filter(Boolean).join(" · "))), extLink(p.url, "Open"));
+          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, p.name || p.email), h("div", { class: "wb-cell-sub" }, [p.title, p.email].filter(Boolean).join(" · "))),
+            h("div", { class: "wb-actions" }, p.email ? btn("Draft email", function () { act("outreach.draft", c.id, { person_id: p.id }); }) : null, extLink(p.url, "Open")));
         })) : h("p", { class: "wb-meta" }, "No contacts linked.")),
       d.signals && d.signals.length ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Latest signals"),
         h("ul", { class: "wb-list" }, d.signals.slice(0, 5).map(function (s) {
@@ -514,6 +537,115 @@
       body, d.available ? pager(d) : null);
   };
 
+  // ── Outbound ──
+  var OB_GROUPS = [["review", "For approval"], ["ready", "Ready to send"], ["drafts", "Drafts"], ["attention", "Needs attention"], ["sent", "Sent"], ["", "All"]];
+  VIEWS.outbound = function (d) {
+    var p = ui.params;
+    if (!ui.obSelected && model.query && model.query.id) ui.obSelected = model.query.id;
+    var sel = d.items.filter(function (x) { return x.id === ui.obSelected; })[0];
+    var srv = d.server;
+    var list = d.items.length ? h("ul", { class: "wb-list wb-oblist" }, d.items.map(function (o) {
+      return h("li", { class: "is-link" + (sel && sel.id === o.id ? " is-selected" : ""), tabindex: "0", role: "button", "aria-pressed": sel && sel.id === o.id ? "true" : "false",
+        onclick: function () { ui.obSelected = o.id; render(); }, onkeydown: function (e) { if (e.key === "Enter") { ui.obSelected = o.id; render(); } } },
+        h("div", {}, h("div", { class: "wb-cell-main" }, o.subject || "(no subject)"), h("div", { class: "wb-cell-sub" }, [o.company, o.contact || o.email].filter(Boolean).join(" · "))),
+        h("div", { class: "wb-ob-right" }, status(o.status), h("div", { class: "wb-cell-sub" }, when(o.updatedAt || o.createdAt))));
+    })) : empty("Nothing here", "Draft a message from an account's contact list (Accounts → pick a company → Draft email).");
+    return h("div", {},
+      head("Outbound", "Outbound review", "Every message needs an explicit approval. The do-not-contact list, the account's ICP band and the send switch are checked again at the moment of sending.",
+        h("div", { class: "wb-actions" },
+          srv.sendingEnabled ? status("ok", "Sending on · " + srv.provider) : status("off", srv.provider ? "Sending switched off" : "No email provider"),
+          srv.requireSecondApprover ? status("info", "Second approver required") : null)),
+      h("div", { class: "wb-filters" }, h("div", { class: "wb-pills", role: "group", "aria-label": "Filter messages" }, OB_GROUPS.map(function (g) {
+        return h("button", { class: "pt-tag pt-tag--filter", type: "button", "aria-pressed": (p.status || "") === g[0] ? "true" : "false", onclick: function () { ui.obSelected = null; load({ status: g[0] }); } },
+          g[1], g[0] ? h("span", { class: "count" }, " " + (d.counts[g[0]] || 0)) : null);
+      }))),
+      h("div", { class: "wb-split wb-split--detail" },
+        h("section", { class: "wb-panel", "aria-label": "Messages" }, list, pager(d)),
+        sel ? outreachDetail(sel, srv) : h("aside", { class: "wb-panel" }, empty("Pick a message", "Its brief, text and the next allowed step show here."))),
+      suppressionSection(d.suppression));
+  };
+  function outreachDetail(o, srv) {
+    var editable = ["draft", "pending_approval", "approved", "rejected", "send_failed", "blocked"].indexOf(o.status) >= 0;
+    var subj = h("input", { id: "ob-subj", type: "text", value: o.subject || "", maxlength: "200", disabled: editable ? null : "disabled" });
+    var body = h("textarea", { id: "ob-body", rows: "10", maxlength: "5000", disabled: editable ? null : "disabled" });
+    body.value = o.body || "";
+    var note = h("input", { id: "ob-note", type: "text", maxlength: "300", placeholder: "Optional, required to reject" });
+    var changed = function () { return subj.value.trim() !== (o.subject || "").trim() || body.value.trim() !== (o.body || "").trim(); };
+    var save = function () { act("outreach.update", o.id, { subject: subj.value, body: body.value }); };
+    var steps = [];
+    if (editable) steps.push(btn("Save changes", function () { if (changed()) save(); else { ui.toast = { ok: false, text: "Nothing changed." }; render(); } }));
+    if (["draft", "rejected", "send_failed", "blocked"].indexOf(o.status) >= 0) steps.push(btn("Submit for approval", function () { changed() ? save() : act("outreach.submit", o.id, {}); }, "primary"));
+    if (o.status === "pending_approval") {
+      steps.push(btn("Approve", function () {
+        act("outreach.approve", o.id, { note: note.value }, { confirm: { title: "Approve this message?", body: "You approve this exact text to " + (o.contact || o.email) + ". Any later edit cancels the approval.", label: "Approve" } });
+      }, "primary"));
+      steps.push(btn("Reject", function () { act("outreach.reject", o.id, { note: note.value }); }));
+    }
+    if (o.status === "approved") steps.push(btn("Send", srv.sendingEnabled ? function () {
+      act("outreach.send", o.id, {}, { confirm: { title: "Send to " + (o.contact || o.email) + "?", body: "One email to " + o.email + " via " + srv.provider + ". This can't be undone.", label: "Send now" } });
+    } : null, "primary"));
+    if (o.status === "send_unknown") {
+      steps.push(btn("It was sent", function () { act("outreach.resolve_unknown", o.id, { outcome: "sent" }); }));
+      steps.push(btn("It was not sent", function () { act("outreach.resolve_unknown", o.id, { outcome: "not_sent" }); }));
+    }
+    if (["sent", "delivered"].indexOf(o.status) >= 0) {
+      steps.push(btn("Replied", function () { act("outreach.outcome", o.id, { outcome: "replied" }); }));
+      steps.push(btn("Meeting booked", function () { act("outreach.outcome", o.id, { outcome: "meeting_booked" }); }));
+      steps.push(btn("Not interested", function () { act("outreach.outcome", o.id, { outcome: "not_interested" }); }));
+    }
+    if (["draft", "pending_approval", "approved", "rejected", "send_failed"].indexOf(o.status) >= 0) steps.push(btn("Cancel message", function () {
+      act("outreach.cancel", o.id, {}, { confirm: { title: "Cancel this message?", body: "It will never be sent. The brief stays for reference.", label: "Cancel message" } });
+    }));
+    var b = o.brief;
+    return h("aside", { class: "wb-panel", "aria-labelledby": "ob-h" },
+      h("p", { class: "wb-overline" }, "Message"),
+      h("h2", { class: "wb-h2", id: "ob-h" }, o.company || "Message"),
+      h("dl", { class: "wb-dl" },
+        h("dt", {}, "Status"), h("dd", {}, status(o.status), o.approvalValid && o.approvedBy ? h("span", { class: "wb-meta" }, " by " + o.approvedBy) : null),
+        h("dt", {}, "To"), h("dd", {}, o.contact ? o.contact + " · " + o.email : o.email || "No recipient"),
+        o.note ? h("dt", {}, "Note") : null, o.note ? h("dd", {}, o.note) : null,
+        o.lastEvent ? h("dt", {}, "Last event") : null, o.lastEvent ? h("dd", {}, o.lastEvent + " · ", when(o.lastEventAt)) : null),
+      h("div", { class: "wb-section" },
+        h("label", { class: "pt-field", for: "ob-subj" }, "Subject", subj),
+        h("label", { class: "pt-field", for: "ob-body", style: "margin-top:12px" }, "Message", body,
+          o.status === "draft" && o.origin && o.origin.indexOf("template") === 0 ? h("span", { class: "pt-field__hint" }, "Started from a template built from the brief. Replace every [bracketed] part.") : null),
+        o.status === "pending_approval" ? h("label", { class: "pt-field", for: "ob-note", style: "margin-top:12px" }, "Approval note", note) : null,
+        steps.length ? h("div", { class: "wb-actions", style: "margin-top:16px" }, steps) : null),
+      b ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Brief"),
+        b.warnings && b.warnings.length ? h("ul", { class: "wb-warns" }, b.warnings.map(function (w) { return h("li", {}, icon("alert"), h("span", {}, w)); })) : null,
+        b.icp ? h("p", { class: "wb-meta" }, "ICP ", status("band_" + b.icp.band), " " + b.icp.score + " / 100 · rules " + b.icp.ruleVersion) : null,
+        h("h4", { class: "wb-h4" }, "Facts"),
+        b.facts.length ? h("ul", { class: "wb-list" }, b.facts.map(function (f) {
+          var v = /^-?\d+(\.\d+)?$/.test(f.value) ? fmtNum(Number(f.value)) : f.value;
+          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, f.label + ": " + v), h("div", { class: "wb-cell-sub" }, f.source)), f.verified ? null : h("span", { class: "wb-meta" }, "unverified"));
+        })) : h("p", { class: "wb-meta" }, "No facts on file."),
+        h("h4", { class: "wb-h4" }, "Signals"),
+        !b.signals.length ? h("p", { class: "wb-meta" }, "No recent signals.") : h("ul", { class: "wb-list" }, b.signals.map(function (s) {
+          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, s.title), h("div", { class: "wb-cell-sub" }, s.category + " · ", when(s.observedAt))), s.url ? extLink(s.url, "Evidence") : null);
+        }))) : null);
+  }
+  function suppressionSection(items) {
+    var kind = h("select", { id: "sup-kind" }, h("option", { value: "email" }, "Email"), h("option", { value: "domain" }, "Domain"));
+    var value = h("input", { id: "sup-value", type: "text", maxlength: "320", placeholder: "name@company.com or company.com" });
+    var reason = h("input", { id: "sup-reason", type: "text", maxlength: "300", placeholder: "Asked not to be contacted" });
+    return h("section", { class: "wb-section", "aria-labelledby": "sup-h" },
+      h("h2", { class: "wb-h2", id: "sup-h" }, "Do-not-contact list"),
+      h("p", { class: "wb-meta" }, "Unsubscribes, spam complaints and hard bounces are added automatically. Every send checks this list."),
+      h("div", { class: "wb-filters" },
+        h("label", { class: "pt-field", for: "sup-kind" }, "Type", kind),
+        h("label", { class: "pt-field", for: "sup-value" }, "Email or domain", value),
+        h("label", { class: "pt-field", for: "sup-reason" }, "Reason", reason),
+        btn("Add", function () { act("suppression.add", value.value.trim(), { kind: kind.value, reason: reason.value }); })),
+      items.length ? table([
+        { label: "Who", cell: function (s) { return [h("div", { class: "wb-cell-main" }, s.value), h("div", { class: "wb-cell-sub" }, s.kind)]; } },
+        { label: "Reason", cell: function (s) { return s.reason; } },
+        { label: "Added", cell: function (s) { return [when(s.createdAt), h("div", { class: "wb-cell-sub" }, s.createdBy)]; } },
+        { label: "Action", cell: function (s) {
+          return btn("Lift", function () { act("suppression.lift", s.id, { reason: reason.value || "Lifted from the workbench" }, { confirm: { title: "Allow contact with " + s.value + " again?", body: "Only do this if they asked to hear from you. The reason field above is recorded.", label: "Lift" } }); });
+        } },
+      ], items, { caption: "Do-not-contact list" }) : empty("The list is empty", "Add anyone who asked not to be contacted."));
+  }
+
   VIEWS.workflows = function (d) {
     var hl = d.health;
     var healthPill = function (name, x) { return h("div", { class: "wb-kpi" }, h("div", { class: "wb-kpi__label" }, name), status(x.ok ? "ok" : x.message === "Not configured" ? "off" : "down"), h("div", { class: "wb-kpi__note" }, x.message)); };
@@ -564,6 +696,7 @@
     appsmith.onReady(function () {
       onModel(appsmith.model);
       if (page() === "accounts" && model.query && model.query.id) loadDetail(model.query.id);
+      if (page() === "outbound" && model.query && model.query.status) { ui.obSelected = model.query.id || null; load({ status: model.query.status }); }
     });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

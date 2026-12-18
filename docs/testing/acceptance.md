@@ -88,3 +88,18 @@ signals and scoring through n8n), `./scripts/e2e-workbench.sh` 14/14, Sheets e2e
 | Idempotent scoring, verified writes | unit + e2e | ✅ unchanged inputs write nothing; a CRM write that doesn't stick is a failure; edited scores are repaired |
 | Signals stored with evidence, deduplicated | unit + e2e | ✅ second sync stores no duplicate; near duplicates go to review |
 | Review actions | unit + browser | ✅ Keep / Dismiss possible duplicates, Rescore ICP from the account page |
+
+## Phase 6: Outbound and approvals
+
+Run on 2026-12-18. `./scripts/e2e-outbound.sh` 17/17 against real n8n and Twenty with the Brevo
+fake; unit tests 103; Outbound page checked in headless Chrome.
+
+| Exit criterion / spec item | How | Result |
+|---|---|---|
+| Outbound without approval is blocked | unit + e2e | ✅ draft and pending messages refused; edits after approval void it; tampered text caught at send |
+| Unsubscribed contact blocked from all sends | unit + e2e | ✅ email, domain, Twenty flag and disqualified/suppressed ICP band all block; nothing reaches the provider |
+| Provider webhook duplicate handled idempotently | unit + e2e | ✅ re-delivered event dropped; events never move a message backwards |
+| Outcomes recorded | unit + e2e | ✅ delivered/bounced/complained/unsubscribed from events; replied/meeting/not interested by hand; audit log |
+| One send per approval | unit | ✅ three simultaneous sends → one email; unknown results wait for a person |
+| Grounded brief, AI facts marked | unit + browser | ✅ every fact has a source; enrichment values marked unverified; no generated facts |
+| Kill switch | unit | ✅ sending off → approvals work, sends refused |

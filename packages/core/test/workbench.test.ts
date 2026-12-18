@@ -114,7 +114,7 @@ describe("workbench views", () => {
   it("workflow centre lists the allowlisted catalogue and health", async () => {
     const w = world();
     const v: any = await workbenchView(w.deps, { view: "workflows" }, { now: NOW, openGtmConfigured: false });
-    expect(v.catalogue.map((c: any) => c.key)).toEqual(["gsheets_intake_v1", "gsheets_reconcile_v1", "opengtm_prospect_sync_v1", "icp_scoring_v1", "global_error_handler_v1"]);
+    expect(v.catalogue.map((c: any) => c.key)).toEqual(["gsheets_intake_v1", "gsheets_reconcile_v1", "opengtm_prospect_sync_v1", "icp_scoring_v1", "provider_event_ingestion_v1", "global_error_handler_v1"]);
     expect(v.catalogue.find((c: any) => c.key === "opengtm_prospect_sync_v1").runnable).toBe(false);
     expect(v.health.twenty.ok).toBe(true);
   });

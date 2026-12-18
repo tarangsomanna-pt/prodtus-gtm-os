@@ -18,6 +18,7 @@ const IDS = {
   opengtm_prospect_sync_v1: "PrdtsOgtmSyncV1a",
   workbench_api_v1: "PrdtsWorkbenchV1",
   icp_scoring_v1: "PrdtsIcpScoreV1a",
+  provider_event_ingestion_v1: "PrdtsProvEvtV1a1",
 };
 
 const settings = (extra = {}) => ({
@@ -368,7 +369,26 @@ const icpScoring = {
   pinData: {},
 };
 
-for (const wf of [intake, reconcile, errorHandler, opengtmSync, workbench, icpScoring]) {
+const providerEvents = {
+  id: IDS.provider_event_ingestion_v1,
+  name: "provider_event_ingestion_v1",
+  active: false,
+  nodes: [
+    { id: "a1b2c3d4-0008-4000-8000-000000000001", name: "Provider events (webhook)", type: "n8n-nodes-base.webhook", typeVersion: 2.3, position: [0, 0], webhookId: "6a0f8a52-3d0b-4c39-9c1e-0d7a1b2c3e06", parameters: { httpMethod: "POST", path: "prodtus/provider-events-v1", responseMode: "responseNode", options: {} } },
+    codeNode("a1b2c3d4-0008-4000-8000-000000000002", "Store provider events", "provider-events.js", [260, 0]),
+    { id: "a1b2c3d4-0008-4000-8000-000000000003", name: "Reply to provider", type: "n8n-nodes-base.respondToWebhook", typeVersion: 1.5, position: [520, 0], parameters: { respondWith: "json", responseBody: "={{ JSON.stringify($json.body) }}", options: { responseCode: "={{ $json.status }}" } } },
+  ],
+  connections: {
+    "Provider events (webhook)": { main: [[{ node: "Store provider events", type: "main", index: 0 }]] },
+    "Store provider events": { main: [[{ node: "Reply to provider", type: "main", index: 0 }]] },
+  },
+  settings: settings(),
+  meta: { prodtus: { workflow_key: "provider_event_ingestion_v1", version: "1.0.0" } },
+  tags: [],
+  pinData: {},
+};
+
+for (const wf of [intake, reconcile, errorHandler, opengtmSync, workbench, icpScoring, providerEvents]) {
   const file = path.join(out, `${wf.name}.json`);
   writeFileSync(file, JSON.stringify(wf, null, 2) + "\n");
   console.log("wrote", path.relative(root, file));

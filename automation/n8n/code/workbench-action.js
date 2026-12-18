@@ -9,4 +9,4 @@ const runners = {
   icp_scoring_v1: (r) => core.runIcpScoring($env, runCtx(r)),
 };
 if (core.openGtmConfigured($env)) runners.opengtm_prospect_sync_v1 = (r) => core.runOpenGtmSync($env, runCtx(r));
-return [{ json: await core.workbenchAction(deps, body, { runners, icpRules: core.icpRulesFrom($env.ICP_RULES_JSON) }) }];
+return [{ json: await core.workbenchAction(deps, body, { runners, icpRules: core.icpRulesFrom($env.ICP_RULES_JSON), outbound: core.outboundFrom($env) }) }];

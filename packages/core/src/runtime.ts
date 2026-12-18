@@ -3,6 +3,8 @@ import type { IntakeSheetRef } from "./reconcile";
 import { SheetsClient, type ServiceAccount } from "./sheets";
 import { StateStore } from "./state";
 import { TwentyClient } from "./twenty";
+import { DEFAULT_FOOTER, type OutboundConfig } from "./outbound";
+import { BrevoProvider, type OutboundProvider } from "./providers";
 import { OpenGtmClient, parseSyncWorkbooks, type SyncWorkbook } from "./opengtm";
 
 /**
@@ -86,5 +88,28 @@ export function openGtmFrom(env: RuntimeEnv): { client: OpenGtmClient; workbooks
       workspaceId: env.OPENGTM_WORKSPACE_ID || undefined,
     }),
     workbooks: parseSyncWorkbooks(env.OPENGTM_SYNC_WORKBOOKS),
+  };
+}
+
+const yes = (v: string | undefined) => /^(1|true|yes)$/i.test((v ?? "").trim());
+
+/** The email provider named by OUTBOUND_PROVIDER, or undefined when none is configured. */
+export function providerFrom(env: RuntimeEnv): OutboundProvider | undefined {
+  const name = (env.OUTBOUND_PROVIDER ?? "").trim().toLowerCase();
+  if (!name) return undefined;
+  if (name === "brevo") return new BrevoProvider({ apiKey: required(env, "BREVO_API_KEY"), baseUrl: env.BREVO_API_URL || undefined });
+  throw new Error(`Unsupported OUTBOUND_PROVIDER ${name}; supported: brevo`);
+}
+
+export function outboundFrom(env: RuntimeEnv): OutboundConfig {
+  return {
+    provider: providerFrom(env),
+    sendingEnabled: yes(env.OUTBOUND_SENDING_ENABLED),
+    requireSecondApprover: yes(env.OUTBOUND_REQUIRE_SECOND_APPROVER),
+    fromEmail: env.OUTBOUND_FROM_EMAIL || undefined,
+    fromName: env.OUTBOUND_FROM_NAME || undefined,
+    replyTo: env.OUTBOUND_REPLY_TO || undefined,
+    footer: env.OUTBOUND_FOOTER || DEFAULT_FOOTER,
+    pitch: env.OUTBOUND_PITCH || undefined,
   };
 }

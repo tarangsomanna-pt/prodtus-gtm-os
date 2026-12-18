@@ -33,6 +33,7 @@ const PAGES = [
   { name: "Prospecting queue", slug: "prospecting-queue", view: "prospects" },
   { name: "Accounts", slug: "accounts", view: "accounts", detail: true },
   { name: "Signals", slug: "signals", view: "signals" },
+  { name: "Outbound", slug: "outbound", view: "outbound" },
   { name: "Workflow centre", slug: "workflow-centre", view: "workflows" },
 ];
 const DATASOURCE = "Prodtus workbench API";
