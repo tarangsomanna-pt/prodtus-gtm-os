@@ -3,7 +3,7 @@ import { type EnvelopeV1, parseEnvelope } from "./envelope";
 import { COMPANY_POLICY, PERSON_POLICY, mergeFields, type Conflict } from "./fieldPolicy";
 import { HEADER_EVENT_ID, verify } from "./hmac";
 import { HttpError } from "./http";
-import { contentHash, idempotencyKey, normaliseIntake, splitName } from "./identity";
+import { contentHash, idempotencyKey, normaliseDomain, normaliseIntake, splitName } from "./identity";
 import { type ReceiptRow, decideClaim } from "./idempotency";
 import type { SheetsClient } from "./sheets";
 import type { StateStore } from "./state";
@@ -144,6 +144,12 @@ function receiptFromRow(r: Record<string, string>): ReceiptRow {
   };
 }
 
+/** "Company · domain" for operator lists. Company data only: no contact name or email. */
+export function recordSubject(rec: SyncRecord): string {
+  const domain = normaliseDomain(rec.data.website);
+  return [rec.data.company_name?.trim(), domain].filter(Boolean).join(" · ").slice(0, 200);
+}
+
 /** Store the receipt before any side effect, then decide who owns the idempotency key. */
 export async function claimRecord(
   store: StateStore,
@@ -165,6 +171,7 @@ export async function claimRecord(
     attempts: 1,
     correlation_id: ctx.correlationId,
     n8n_execution_id: ctx.executionId ?? "",
+    ...((await store.hasColumn("event_receipts", "subject")) ? { subject: recordSubject(rec) } : {}),
   });
 
   const rows = (await store.find("event_receipts", "idempotency_key", rec.idempotencyKey)).map(receiptFromRow);
@@ -247,7 +254,7 @@ function companyEnrichmentFields(deps: ProcessDeps, rec: SyncRecord, nowIso: str
 }
 
 /** Converts flat policy values into Twenty's field shapes. */
-function toTwentyCompanyPatch(flat: Record<string, string>): Record<string, unknown> {
+export function toTwentyCompanyPatch(flat: Record<string, string>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(flat)) {
     if (k === "employees") out.employees = Number(v);
@@ -281,7 +288,7 @@ async function resolveCompany(
   return { company, created: true, matchRule: "created", candidates: [] };
 }
 
-function currentCompanyValues(c: TwentyCompany): Record<string, unknown> {
+export function currentCompanyValues(c: TwentyCompany): Record<string, unknown> {
   return {
     name: c.name,
     employees: c.employees === null || c.employees === undefined ? "" : String(c.employees),

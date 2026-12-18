@@ -257,11 +257,28 @@ describe("sheet setup", () => {
     const first = await setupSheets(sheets, { stateSpreadsheetId: "S", intakeSpreadsheetId: "I", intakeTab: "Prospect Intake" });
     expect(first.created).toHaveLength(Object.keys(STATE_TABS).length + 1);
     expect(typeof first.intakeSheetId).toBe("number");
-    expect(emu.rows("S", "config")[0]).toMatchObject({ key: "schema_version", value: "2" });
+    expect(emu.rows("S", "config")[0]).toMatchObject({ key: "schema_version", value: "3" });
     expect(emu.structural.some((r: any) => r.setDataValidation)).toBe(true);
     const second = await setupSheets(sheets, { stateSpreadsheetId: "S", intakeSpreadsheetId: "I", intakeTab: "Prospect Intake" });
     expect(second.created).toEqual([]);
     expect(second.headersWritten).toEqual([]);
     expect(emu.rows("S", "config")).toHaveLength(1);
+  });
+
+  it("migrates an older State sheet by adding new columns after the existing ones", async () => {
+    const emu = createSheetsEmulator();
+    const sheets = new SheetsClient({ accessToken: "t", baseUrl: "http://emulator", http: emu.http });
+    const { setupSheets } = await import("../src/setup");
+    await setupSheets(sheets, { stateSpreadsheetId: "S" });
+    // Pretend this sheet was made by schema v2: no subject column, one existing receipt.
+    const v2 = STATE_TABS.event_receipts.filter((c) => c !== "subject");
+    emu.seed("S", "event_receipts", [...v2], [{ event_id: "e1", status: "succeeded" }]);
+    const cfg = emu.rows("S", "config")[0];
+    await sheets.updateRow("S", "config", Number(cfg._row), { value: "2" });
+    const fresh = new SheetsClient({ accessToken: "t", baseUrl: "http://emulator", http: emu.http });
+    const report = await setupSheets(fresh, { stateSpreadsheetId: "S" });
+    expect(report.headersWritten).toEqual(["state/event_receipts (+subject)"]);
+    expect(emu.rows("S", "event_receipts")[0]).toMatchObject({ event_id: "e1", status: "succeeded", subject: "" });
+    expect(emu.rows("S", "config")[0]).toMatchObject({ value: "3" });
   });
 });

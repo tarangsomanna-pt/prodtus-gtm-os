@@ -1,4 +1,4 @@
-# Acceptance results — Phases 1 to 3
+# Acceptance results — Phases 1 to 4
 
 Run on 2026-12-18 in a local Docker stack: Twenty v2.9.0, n8n 2.50.16 (+ @prodtus/core), Sheets emulator.
 
@@ -50,3 +50,26 @@ Run on 2026-12-18 against a real OpenGTM v4.1.0 (unmodified), n8n 2.50.16 and Tw
 - The Apps Script relay running inside Google (triggers, LockService, UrlFetchApp) — its pure
   functions are tested; the trigger/queue code needs one live run (docs/runbooks/google-setup.md §4).
 - HTTPS exposure of the webhook.
+
+## Phase 4: Appsmith workbench
+
+Run on 2026-12-18 against Appsmith CE v2.8.3, n8n 2.50.16, Twenty v2.9.0, OpenGTM v4.1.0 and the
+Sheets emulator. `./scripts/e2e-workbench.sh` 14/14; unit tests 72; pages checked in headless
+Chrome after `npm run appsmith:import` (screenshots of all five pages, one action and one run).
+
+| Exit criterion / spec item | How | Result |
+|---|---|---|
+| Overview, Prospecting queue, Accounts, Signals, Workflow centre | browser | ✅ all five render live data in the Prodtus design system |
+| Live data sources | e2e + browser | ✅ Twenty, State sheet, OpenGTM health; no sample data |
+| Manual trigger and run status | e2e + browser | ✅ Run now (with confirmation) runs reconciliation, run appears with trigger "workbench" |
+| Error, empty and loading states | unit + browser | ✅ Twenty down → tile "Unavailable", page still loads; empty states explain what fills them |
+| Daily review without editing the sheet | e2e + unit + browser | ✅ resolve/dismiss review items, keep/apply conflicts, retry stopped records |
+| Idempotent actions, verified before success | unit + e2e | ✅ same request_id → duplicate; read-back before "done" |
+| Apply conflict never clobbers a newer CRM edit | unit | ✅ refused when Twenty changed since logging |
+| Allowlisted actions only | unit + e2e | ✅ unknown actions, unknown views, non-runnable workflows rejected |
+| No secrets in client JS | review | ✅ key on the Appsmith datasource (encrypted), not in the export |
+| Works in n8n's hardened runner | unit | ✅ bad input with Error.prototype frozen; transport no longer uses undici |
+
+Fixed while testing: n8n's runner froze `Error.prototype`, so zod's error object and undici's
+socket errors could crash an execution. Validation errors are now read defensively and the HTTP
+transport uses node:http with keep-alive off.

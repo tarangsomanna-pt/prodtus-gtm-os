@@ -15,6 +15,8 @@
     "test": "npm test -w @prodtus/core && node --test google-apps-script/tests/*.test.mjs",
     "typecheck": "npm run typecheck -w @prodtus/core",
     "workflows:check": "node scripts/check-workflows.mjs",
-    "workflows:build": "node scripts/build-workflows.mjs"
+    "workflows:build": "node scripts/build-workflows.mjs",
+    "appsmith:build": "node scripts/build-appsmith.mjs",
+    "appsmith:import": "node scripts/appsmith-import.mjs"
   }
 }

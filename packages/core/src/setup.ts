@@ -10,7 +10,7 @@ export type SetupReport = { created: string[]; headersWritten: string[]; headerM
  */
 export async function setupSheets(
   sheets: SheetsClient,
-  opts: { stateSpreadsheetId: string; intakeSpreadsheetId?: string; intakeTab?: string },
+  opts: { stateSpreadsheetId: string; intakeSpreadsheetId?: string; intakeTab?: string; migrate?: boolean },
 ): Promise<SetupReport> {
   const report: SetupReport = { created: [], headersWritten: [], headerMismatches: [] };
 
@@ -28,7 +28,14 @@ export async function setupSheets(
       report.headersWritten.push(label);
     } else {
       const missing = header.filter((h) => !current.includes(h));
-      if (missing.length) report.headerMismatches.push(`${label}: missing ${missing.join(", ")}`);
+      if (missing.length && opts.migrate !== false) {
+        // Newer schema: add the missing columns after the existing ones. Readers map by header
+        // name, so existing rows keep working and the new cells start empty.
+        await sheets.writeHeader(spreadsheetId, title, [...current, ...missing]);
+        report.headersWritten.push(`${label} (+${missing.join(", ")})`);
+      } else if (missing.length) {
+        report.headerMismatches.push(`${label}: missing ${missing.join(", ")}`);
+      }
     }
     return tabs.find((t) => t.title === title)!;
   }
@@ -37,8 +44,11 @@ export async function setupSheets(
     await ensureTab(opts.stateSpreadsheetId, tab, cols, `state/${tab}`);
   }
   const config = await sheets.readRows(opts.stateSpreadsheetId, "config");
-  if (!config.some((r) => r.key === "schema_version")) {
+  const version = config.find((r) => r.key === "schema_version");
+  if (!version) {
     await sheets.appendRow(opts.stateSpreadsheetId, "config", { key: "schema_version", value: STATE_SCHEMA_VERSION, description: "State sheet layout version (packages/core/src/state.ts)" });
+  } else if (version.value !== STATE_SCHEMA_VERSION && report.headerMismatches.length === 0) {
+    await sheets.updateRow(opts.stateSpreadsheetId, "config", Number(version._row), { value: STATE_SCHEMA_VERSION });
   }
 
   if (opts.intakeSpreadsheetId && opts.intakeTab) {

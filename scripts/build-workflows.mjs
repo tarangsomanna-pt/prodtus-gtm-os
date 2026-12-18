@@ -16,6 +16,7 @@ const IDS = {
   gsheets_reconcile_v1: "PrdtsReconcV1a01",
   global_error_handler_v1: "PrdtsErrorV1a001",
   opengtm_prospect_sync_v1: "PrdtsOgtmSyncV1a",
+  workbench_api_v1: "PrdtsWorkbenchV1",
 };
 
 const settings = (extra = {}) => ({
@@ -313,7 +314,41 @@ const opengtmSync = {
   pinData: {},
 };
 
-for (const wf of [intake, reconcile, errorHandler, opengtmSync]) {
+// Keyed webhook → action-key check → code → JSON reply. Used by the Appsmith workbench API.
+function keyedEndpoint(prefix, y, { name, path, webhookId, codeName, codeFile }) {
+  const n = (i) => `${prefix}-4000-8000-${String(i).padStart(12, "0")}`;
+  const nodes = [
+    { id: n(1), name: `${name} (webhook)`, type: "n8n-nodes-base.webhook", typeVersion: 2.3, position: [0, y], webhookId, parameters: { httpMethod: "POST", path, responseMode: "responseNode", options: {} } },
+    codeNode(n(2), `Check action key (${name})`, "check-action-key.js", [260, y]),
+    ifTrue(n(3), `Authorised? (${name})`, "authorised", [520, y]),
+    codeNode(n(4), codeName, codeFile, [780, y - 80]),
+    { id: n(5), name: `Reply (${name})`, type: "n8n-nodes-base.respondToWebhook", typeVersion: 1.5, position: [1040, y - 80], parameters: { respondWith: "json", responseBody: "={{ JSON.stringify($json) }}", options: { responseCode: 200 } } },
+    { id: n(6), name: `Reply 401 (${name})`, type: "n8n-nodes-base.respondToWebhook", typeVersion: 1.5, position: [780, y + 100], parameters: { respondWith: "json", responseBody: '={{ JSON.stringify({ ok: false, status: "rejected", message: "Bad action key" }) }}', options: { responseCode: 401 } } },
+  ];
+  const connections = {
+    [`${name} (webhook)`]: { main: [[{ node: `Check action key (${name})`, type: "main", index: 0 }]] },
+    [`Check action key (${name})`]: { main: [[{ node: `Authorised? (${name})`, type: "main", index: 0 }]] },
+    [`Authorised? (${name})`]: { main: [[{ node: codeName, type: "main", index: 0 }], [{ node: `Reply 401 (${name})`, type: "main", index: 0 }]] },
+    [codeName]: { main: [[{ node: `Reply (${name})`, type: "main", index: 0 }]] },
+  };
+  return { nodes, connections };
+}
+
+const wbView = keyedEndpoint("a1b2c3d4-0005", 0, { name: "View", path: "prodtus/workbench-v1/view", webhookId: "6a0f8a52-3d0b-4c39-9c1e-0d7a1b2c3e04", codeName: "Load view", codeFile: "workbench-view.js" });
+const wbAction = keyedEndpoint("a1b2c3d4-0006", 400, { name: "Action", path: "prodtus/workbench-v1/action", webhookId: "6a0f8a52-3d0b-4c39-9c1e-0d7a1b2c3e05", codeName: "Run action", codeFile: "workbench-action.js" });
+const workbench = {
+  id: IDS.workbench_api_v1,
+  name: "workbench_api_v1",
+  active: false,
+  nodes: [...wbView.nodes, ...wbAction.nodes],
+  connections: { ...wbView.connections, ...wbAction.connections },
+  settings: settings(),
+  meta: { prodtus: { workflow_key: "workbench_api_v1", version: "1.0.0" } },
+  tags: [],
+  pinData: {},
+};
+
+for (const wf of [intake, reconcile, errorHandler, opengtmSync, workbench]) {
   const file = path.join(out, `${wf.name}.json`);
   writeFileSync(file, JSON.stringify(wf, null, 2) + "\n");
   console.log("wrote", path.relative(root, file));

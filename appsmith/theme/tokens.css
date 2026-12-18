@@ -1,0 +1,246 @@
+/* Prodtus — generated from tokens.json */
+:root, [data-theme="dark"] {
+  --citron: #d4f034; /* Tusk Citron. The signal colour: symbol, 'tus', key numbers, one highlight per layout. Never body text on light grounds. */
+  --citron-deep: #5f7d00; /* Deep Citron. The logo's citron on Paper / white. Large sizes only (4.35:1 on Paper). */
+  --citron-700: #4f6a00; /* Citron for small text and links on light grounds (5.66:1 on Paper). */
+  --night-ink: #0d0f0c; /* Night Ink. Primary dark ground; text on citron and ember. */
+  --tusk-ivory: #f4f1e6; /* Tusk Ivory. Text on dark; 'prod' in the dark lockup. */
+  --paper: #f6f5ef; /* Paper. Light ground for documents, case studies and print. */
+  --graphite: #17191a; /* Graphite. Text on light; 'prod' in the light lockup. */
+  --stone: #7a7f78; /* Stone. Rules, captions on Night Ink only (4.7:1). */
+  --ember: #ff6a3d; /* Ember. Podcast accent: LIVE tags, episode numbers, one small mark. Night Ink text on it. Never in the logo, never text on light. */
+  --surface: #0d0f0c; /* Page / slide / card ground. */
+  --surface-raised: #161915; /* Cards and panels on surface. The website's dark offering and case-study image cards use night-ink on Paper. */
+  --line: #2a2d2a; /* Hairlines, dividers, card borders (1px). */
+  --line-strong: #70756d; /* Form field and control borders: 3.8:1 on dark raised, 3.1:1 on white. */
+  --ink: #f4f1e6; /* Body and heading text on surface and surface-raised. */
+  --ink-muted: #8e938b; /* Secondary text, captions, metadata on surface and surface-raised. */
+  --ink-soft: #c1bfb6; /* Subtitles and secondary body copy on surface and surface-raised: 10.4:1 dark, 8.8:1 on Paper. */
+  --panel-dark: #1a1d18; /* Dark feature cards on light pages (offering cards). Text tusk-ivory (15:1); secondary #C9C7BD (10:1). */
+  --accent: #d4f034; /* Brand colour used as text or icon: links, numbers, overlines. */
+  --accent-fill: #d4f034; /* Brand colour as a FILL: buttons, highlight bands, stat blocks. Pair with on-accent. */
+  --on-accent: #0d0f0c; /* Text and icons on accent-fill and ember. */
+  --live: #ff6a3d; /* LIVE / new-episode tags only, as a fill with on-accent text. */
+  --success: #8fd16a; /* Success text and icons: saved, passed, on track. 9.7:1 on dark raised, 5.6:1 on Paper. */
+  --warning: #f2b84b; /* Warning text and icons: needs a look, at risk. 9.9:1 on dark raised, 5.4:1 on Paper. */
+  --error: #ff7a66; /* Error text and icons: failed, invalid field, broken data. 6.9:1 on dark raised, 6.9:1 on Paper, 7.5:1 on white (the website's form errors). The problem illustration's broken-data red #B0402F is illustration-only. */
+  --info: #8fb8e8; /* Info text and icons: neutral notices, tips. 8.6:1 on dark raised, 6.1:1 on Paper. */
+  --glass-fill: rgba(244, 241, 230, 0.07); /* Glass menu bar fill over dark grounds and video (with a 6px backdrop blur). */
+  --glass-line: rgba(244, 241, 230, 0.2); /* 1px border of the glass menu bar. */
+  --tint: rgba(13, 15, 12, 0.92); /* Black tint behind text that sits on video or photos (hero). Fade it to 0 across the picture. */
+  --chart-1: #d4f034; /* Chart series 1: the series that matters (ours, the result). */
+  --chart-2: #7fb7a4; /* Chart series 2: sage. */
+  --chart-3: #e2b65c; /* Chart series 3: ochre. */
+  --chart-4: #c98a6b; /* Chart series 4: clay. */
+  --chart-5: #a7aba3; /* Chart series 5 and 'other' / baseline. */
+  --chart-grid: #2a2d2a; /* Chart gridlines and axes, 1px. */
+}
+[data-theme="light"] {
+  --surface: #f6f5ef;
+  --surface-raised: #ffffff;
+  --line: #dedcd2;
+  --line-strong: #8e938b;
+  --ink: #17191a;
+  --ink-muted: #5e635c;
+  --ink-soft: #444545;
+  --panel-dark: #1a1d18;
+  --accent: #4f6a00;
+  --accent-fill: #d4f034;
+  --on-accent: #0d0f0c;
+  --live: #ff6a3d;
+  --success: #2f6f38;
+  --warning: #8a5a00;
+  --error: #a3211a;
+  --info: #2f5e97;
+  --glass-fill: rgba(23, 25, 26, 0.04);
+  --glass-line: rgba(23, 25, 26, 0.12);
+  --tint: rgba(13, 15, 12, 0.92);
+  --chart-1: #5f7d00;
+  --chart-2: #2e6b5c;
+  --chart-3: #9a6a12;
+  --chart-4: #8e4f33;
+  --chart-5: #5e635c;
+  --chart-grid: #dedcd2;
+}
+:root {
+  --space-1: 4px; /* Icon to label. */
+  --space-2: 8px; /* Tag padding, tight stacks, chip gaps. */
+  --space-3: 12px; /* Overline to title; form label to field. */
+  --space-4: 16px; /* Default gap; card inner gaps; button horizontal padding on phones. */
+  --space-6: 24px; /* Card padding; page side padding on every screen size. */
+  --space-8: 32px; /* Between blocks inside a section; title to content. */
+  --space-12: 48px; /* Slide and document margins. */
+  --space-16: 64px; /* Between sections in decks; hero text top padding. */
+  --space-22: 88px; /* Website section padding, top and bottom. */
+  --space-24: 96px; /* Hero bottom padding; deck safe margin at 1920. */
+  --radius-xs: 4px; /* Chart bars, tiny chips inside illustrations. */
+  --radius-sm: 8px; /* Checkboxes, small icon tiles, images inside cards. */
+  --radius-md: 12px; /* Form fields, menu items, toasts, small panels. */
+  --radius-glass: 14px; /* The glass menu bar. */
+  --radius-lg: 18px; /* Case study and tool cards; image wells inside offering cards (16px on the site). */
+  --radius-xl: 20px; /* Package cards, the Why us table, the contact panel, modals. */
+  --radius-2xl: 22px; /* Illustration frames (the problem picture). */
+  --radius-3xl: 24px; /* Offering cards. */
+  --radius-pill: 999px; /* Buttons, tags, status pills, the LIVE tag. */
+  --border-hair: 1px; /* All dividers and card borders. No shadows anywhere. */
+  --border-focus: 2px; /* Focus ring, offset 2px, in accent. */
+  --content-max: 1240px; /* Max content width on the website. */
+  --text-max: 640px; /* Max line length for paragraphs. */
+  --control-h: 44px; /* Minimum height of buttons and inputs (touch target). */
+  --control-h-lg: 52px; /* Hero buttons. */
+  --font-display: Unbounded, "Arial Black", sans-serif;
+  --font-sans: "Instrument Sans", system-ui, Arial, sans-serif;
+  --text-display-xl: 600 64px/1 var(--font-display); /* Deck covers, podcast titles, banner headline. */
+  --text-display: 600 44px/1.05 var(--font-display); /* Slide titles, case study headline. */
+  --text-heading: 600 28px/1.15 var(--font-display); /* Section titles. */
+  --text-stat: 600 56px/1 var(--font-display); /* One result number. Usually in accent. */
+  --text-web-hero: 600 40px/1.12 var(--font-display); /* Website hero H1. Fluid: clamp(20px, 6.2vw, 40px); 24px on a 390px phone. */
+  --text-web-section: 600 42px/1.12 var(--font-display); /* Website section H2. Fluid: clamp(28px, 4.4vw, 42px). */
+  --text-web-card-title: 600 24px/1.2 var(--font-display); /* Offering and package card titles. */
+  --text-web-stat: 600 36px/1 var(--font-display); /* Case study card figure, in accent. */
+  --text-subheading: 600 20px/1.3 var(--font-sans); /* Deks under titles, card titles. */
+  --text-body-lg: 400 18px/1.55 var(--font-sans); /* Lead paragraphs, newsletter intro. */
+  --text-body: 400 16px/1.55 var(--font-sans); /* Default body copy. */
+  --text-body-sm: 400 14px/1.5 var(--font-sans); /* Captions, card meta, signatures. */
+  --text-overline: 700 12px/1.3 var(--font-sans); /* Kickers above titles. Always uppercase, accent or ink-muted. */
+}
+.display-xl {
+  font-family: var(--font-display);
+  font-size: 64px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.display {
+  font-family: var(--font-display);
+  font-size: 44px;
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.heading {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.stat {
+  font-family: var(--font-display);
+  font-size: 56px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.web-hero {
+  font-family: var(--font-display);
+  font-size: 40px;
+  line-height: 1.12;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.web-section {
+  font-family: var(--font-display);
+  font-size: 42px;
+  line-height: 1.12;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.web-card-title {
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.web-stat {
+  font-family: var(--font-display);
+  font-size: 36px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.subheading {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.body-lg {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1.55;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.body-sm {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.overline {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+@font-face {
+  font-family: "Unbounded";
+  src: url("fonts/unbounded-latin-500-normal.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Unbounded";
+  src: url("fonts/unbounded-latin-600-normal.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("fonts/instrument-sans-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("fonts/instrument-sans-latin-500-normal.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("fonts/instrument-sans-latin-600-normal.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("fonts/instrument-sans-latin-700-normal.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Unbounded";
+  src: url("fonts/unbounded-latin-700-normal.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}

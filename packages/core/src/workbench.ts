@@ -1,0 +1,636 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { COMPANY_POLICY } from "./fieldPolicy";
+import { issuesOf } from "./http";
+import { currentCompanyValues, toTwentyCompanyPatch, type ProcessDeps } from "./intake";
+import { STALE_PROCESSING_MS } from "./idempotency";
+import { MAX_ATTEMPTS } from "./reconcile";
+import type { Row } from "./sheets";
+import type { TwentyCompany } from "./twenty";
+
+/**
+ * Read models and operator actions for the Appsmith workbench (Phase 4).
+ *
+ * Appsmith never talks to the State sheet or Twenty's write API directly: it calls one keyed n8n
+ * webhook for views and one for actions. Views are read-only. Actions are an allowlist; each is
+ * idempotent on its request_id (via audit_log) and reports success only after reading back.
+ */
+
+export const WORKBENCH_WORKFLOW_KEY = "workbench_api_v1";
+
+export type WorkflowInfo = { key: string; name: string; trigger: string; runnable: boolean; description: string };
+
+/** The allowlisted workflow registry shown in the Workflow centre. Only `runnable` ones can be started. */
+export const WORKFLOW_CATALOGUE: WorkflowInfo[] = [
+  { key: "gsheets_intake_v1", name: "Sheets intake", trigger: "Apps Script, on each ready row", runnable: false, description: "Signed rows from the intake sheet become Twenty companies and contacts." },
+  { key: "gsheets_reconcile_v1", name: "Sheets reconciliation", trigger: "Every 15 minutes", runnable: true, description: "Re-sends ready rows the relay missed and retries failed ones. Never duplicates." },
+  { key: "opengtm_prospect_sync_v1", name: "OpenGTM sync", trigger: "Every 10 minutes", runnable: true, description: "Approved OpenGTM rows fill empty fields in Twenty, with provenance." },
+  { key: "global_error_handler_v1", name: "Error handler", trigger: "When any workflow fails", runnable: false, description: "Records crashed runs so they show here." },
+];
+
+const DAY = 24 * 60 * 60 * 1000;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// ── Prospects: one entry per source record, from event_receipts ────────────────────────────────
+
+export type OperationalState = "queued" | "running" | "succeeded" | "retrying" | "failed" | "dead_letter" | "needs_review" | "unknown";
+
+export type Prospect = {
+  key: string;
+  sourceSystem: string;
+  sourceRef: string;
+  subject: string;
+  state: OperationalState;
+  failedAttempts: number;
+  receivedAt: string;
+  finishedAt: string;
+  outcome: string;
+  companyId: string;
+  companyUrl: string;
+  error: string;
+  canRelease: boolean;
+};
+
+function stateOf(receipts: Row[], now: Date): { state: OperationalState; main: Row } {
+  const live = receipts.filter((r) => r.status !== "duplicate" && r.status !== "rejected");
+  const pick = (s: string) => live.find((r) => r.status === s);
+  const done = pick("succeeded");
+  if (done) return { state: "succeeded", main: done };
+  const review = pick("needs_manual_review");
+  if (review) return { state: "needs_review", main: review };
+  const dead = pick("dead_letter");
+  if (dead) return { state: "dead_letter", main: dead };
+  const last = live[live.length - 1] ?? receipts[receipts.length - 1]!;
+  if (last.status === "processing") {
+    const stale = last.received_at && now.getTime() - Date.parse(last.received_at) > STALE_PROCESSING_MS;
+    return { state: stale ? "unknown" : "running", main: last };
+  }
+  if (last.status === "released") return { state: "queued", main: last };
+  if (last.status === "failed") {
+    const failures = live.filter((r) => r.status === "failed").length;
+    return { state: failures >= MAX_ATTEMPTS ? "failed" : "retrying", main: last };
+  }
+  return { state: "unknown", main: last };
+}
+
+export function companyLink(publicUrl: string, id: string): string {
+  return id ? `${publicUrl.replace(/\/$/, "")}/object/company/${id}` : "";
+}
+
+/** Latest idempotency key per source record, with its operational state. Newest first. */
+export function prospectsFromReceipts(receipts: Row[], publicUrl: string, now: Date = new Date()): Prospect[] {
+  const byKey = new Map<string, Row[]>();
+  for (const r of receipts) {
+    if (!r.idempotency_key) continue;
+    const list = byKey.get(r.idempotency_key) ?? [];
+    list.push(r);
+    byKey.set(r.idempotency_key, list);
+  }
+  const bySource = new Map<string, Prospect>();
+  for (const [key, list] of byKey) {
+    list.sort((a, b) => Number(a._row) - Number(b._row));
+    if (list.every((r) => r.status === "rejected" || r.status === "duplicate")) continue;
+    const { state, main } = stateOf(list, now);
+    const first = list[0]!;
+    const sourceRef = first.source_ref || key;
+    const p: Prospect = {
+      key,
+      sourceSystem: first.source_system || "",
+      sourceRef,
+      subject: list.map((r) => r.subject).find(Boolean) || "",
+      state,
+      failedAttempts: list.filter((r) => r.status === "failed" || r.status === "dead_letter").length,
+      receivedAt: first.received_at || "",
+      finishedAt: main.finished_at || "",
+      outcome: main.outcome || "",
+      companyId: main.twenty_company_id || "",
+      companyUrl: companyLink(publicUrl, main.twenty_company_id || ""),
+      error: state === "succeeded" ? "" : main.error_summary || "",
+      canRelease: state === "dead_letter" || state === "failed",
+    };
+    const prev = bySource.get(sourceRef);
+    if (!prev || prev.receivedAt <= p.receivedAt) {
+      // Keep the subject even when the newest delivery had none (older schema rows).
+      if (prev && !p.subject) p.subject = prev.subject;
+      bySource.set(sourceRef, p);
+    }
+  }
+  return [...bySource.values()].sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1));
+}
+
+const within = (iso: string | undefined, since: number) => Boolean(iso) && Date.parse(iso!) >= since;
+
+// ── Views ──────────────────────────────────────────────────────────────────────────────────────
+
+export type Kpi = { id: string; label: string; value: number | null; note: string; available: boolean };
+
+export type ViewRequest = { view: string; params?: Record<string, unknown> };
+export type ViewContext = { now?: Date; openGtmConfigured?: boolean; intakeSheetsConfigured?: boolean };
+
+const ViewRequestSchema = z.object({
+  view: z.enum(["overview", "prospects", "accounts", "account", "signals", "workflows"]),
+  params: z.record(z.unknown()).optional(),
+});
+
+const str = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const int = (v: unknown, dflt: number, min: number, max: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(Math.max(Math.trunc(n), min), max) : dflt;
+};
+
+export async function workbenchView(deps: ProcessDeps, req: unknown, ctx: ViewContext = {}): Promise<Record<string, unknown>> {
+  const parsed = ViewRequestSchema.safeParse(req);
+  if (!parsed.success) return { ok: false, error: "bad_request", message: "Unknown view or bad parameters." };
+  const { view } = parsed.data;
+  const params = parsed.data.params ?? {};
+  const now = ctx.now ?? new Date();
+  const generatedAt = now.toISOString();
+  switch (view) {
+    case "overview":
+      return { ok: true, view, generatedAt, ...(await overview(deps, params, now, ctx)) };
+    case "prospects":
+      return { ok: true, view, generatedAt, ...(await prospects(deps, params, now)) };
+    case "accounts":
+      return { ok: true, view, generatedAt, ...(await accounts(deps, params, now)) };
+    case "account":
+      return { ok: true, view, generatedAt, ...(await account(deps, params, now)) };
+    case "signals":
+      return { ok: true, view, generatedAt, ...(await signals(deps, params, now)) };
+    case "workflows":
+      return { ok: true, view, generatedAt, ...(await workflows(deps, params, now, ctx)) };
+  }
+}
+
+async function overview(deps: ProcessDeps, params: Record<string, unknown>, now: Date, ctx: ViewContext) {
+  const days = int(params.days, 7, 1, 90);
+  const since = now.getTime() - days * DAY;
+  const t = await deps.store.tabs(["event_receipts", "workflow_runs", "review_queue", "conflicts", "signals"] as const).catch(async () =>
+    // A State sheet set up before Phase 5 has no signals tab yet.
+    ({ ...(await deps.store.tabs(["event_receipts", "workflow_runs", "review_queue", "conflicts"] as const)), signals: [] as Row[] }),
+  );
+  const list = prospectsFromReceipts(t.event_receipts, deps.twentyPublicUrl, now);
+  let accountsTotal: number | null = null;
+  let twentyError = "";
+  try {
+    accountsTotal = await deps.twenty.countCompanies();
+  } catch (e) {
+    twentyError = (e as Error).message;
+  }
+  const openReview = t.review_queue.filter((r) => r.status === "open");
+  const openConflicts = t.conflicts.filter((r) => r.status === "open" || r.status === "");
+  const attention = list.filter((p) => ["failed", "dead_letter", "retrying", "unknown"].includes(p.state));
+  const runsFailed = t.workflow_runs.filter((r) => r.status === "failed" && within(r.started_at, since));
+  const synced = list.filter((p) => p.state === "succeeded" && within(p.finishedAt, since));
+  const newSignals = t.signals.filter((s) => within(s.observed_at, since) && s.status !== "duplicate");
+
+  const kpis: Kpi[] = [
+    { id: "accounts", label: "Accounts in Twenty", value: accountsTotal, note: twentyError ? "Twenty unreachable" : "All companies in the CRM", available: accountsTotal !== null },
+    { id: "synced", label: `Prospects synced, last ${days} days`, value: synced.length, note: "From Sheets and OpenGTM", available: true },
+    { id: "review", label: "Waiting for review", value: openReview.length + openConflicts.length, note: `${plural(openReview.length, "record")}, ${plural(openConflicts.length, "field conflict")}`, available: true },
+    { id: "attention", label: "Syncs needing attention", value: attention.length, note: "Failed, retrying or stopped", available: true },
+    { id: "signals", label: `New signals, last ${days} days`, value: newSignals.length, note: "From OpenGTM signal columns", available: true },
+    { id: "runs_failed", label: `Failed workflow runs, last ${days} days`, value: runsFailed.length, note: "See Workflow centre", available: true },
+  ];
+  const unavailable = [
+    { label: "ICP-qualified accounts", reason: "ICP scoring arrives in Phase 5 (deterministic rules with reasons)." },
+    { label: "Contacts with verified email", reason: "Needs an email verification provider in OpenGTM; none is configured." },
+    { label: "Open opportunities and pipeline", reason: "Opportunities are managed in Twenty; shown here from Phase 6." },
+    { label: "Overdue next steps", reason: "Next actions arrive with the account lifecycle in Phase 6." },
+  ];
+
+  // Outcomes per day for the last 14 days (the "is the pipe healthy" chart).
+  const chartDays = 14;
+  const buckets: Array<{ day: string; succeeded: number; failed: number; review: number }> = [];
+  for (let i = chartDays - 1; i >= 0; i--) {
+    buckets.push({ day: new Date(now.getTime() - i * DAY).toISOString().slice(0, 10), succeeded: 0, failed: 0, review: 0 });
+  }
+  for (const r of t.event_receipts) {
+    const day = (r.finished_at || r.received_at || "").slice(0, 10);
+    const b = buckets.find((x) => x.day === day);
+    if (!b) continue;
+    if (r.status === "succeeded") b.succeeded++;
+    else if (r.status === "failed" || r.status === "dead_letter") b.failed++;
+    else if (r.status === "needs_manual_review") b.review++;
+  }
+
+  return {
+    days,
+    kpis,
+    unavailable,
+    chart: buckets,
+    queues: {
+      review: openReview.slice(-5).reverse().map(reviewItem),
+      conflicts: openConflicts.slice(-5).reverse().map((c) => conflictItem(c, deps.twentyPublicUrl)),
+      attention: attention.slice(0, 5),
+      recent: list.slice(0, 8),
+    },
+    lastRuns: lastRuns(t.workflow_runs),
+    sources: { sheets: ctx.intakeSheetsConfigured ?? true, opengtm: ctx.openGtmConfigured ?? false },
+  };
+}
+
+function reviewItem(r: Row) {
+  return {
+    id: r.review_id,
+    createdAt: r.created_at,
+    reason: r.reason,
+    reasonText: REVIEW_REASONS[r.reason ?? ""] ?? r.reason,
+    entityType: r.entity_type,
+    sourceRef: r.source_ref,
+    details: r.details,
+    candidateIds: (r.candidate_ids || "").split(",").filter(Boolean),
+    status: r.status,
+    resolvedBy: r.resolved_by,
+    resolvedAt: r.resolved_at,
+  };
+}
+
+const REVIEW_REASONS: Record<string, string> = {
+  company_domain_missing: "No usable company domain (website or work email).",
+  duplicate_company_candidates: "More than one Twenty company has this domain.",
+  company_name_missing: "No company name.",
+};
+
+function conflictItem(c: Row, publicUrl: string) {
+  return {
+    id: c.conflict_id,
+    createdAt: c.created_at,
+    entityType: c.entity_type,
+    recordId: c.canonical_record_id,
+    recordUrl: c.entity_type === "company" ? companyLink(publicUrl, c.canonical_record_id ?? "") : "",
+    field: c.field,
+    current: c.current_value,
+    proposed: c.proposed_value,
+    source: c.proposed_source,
+    status: c.status || "open",
+    canApply: c.entity_type === "company" && Boolean(COMPANY_POLICY[c.field ?? ""]),
+  };
+}
+
+function lastRuns(runs: Row[]) {
+  const out: Record<string, { status: string; startedAt: string; finishedAt: string; error: string; trigger: string }> = {};
+  for (const r of runs) {
+    const k = r.workflow_key ?? "";
+    const prev = out[k];
+    if (!prev || (r.started_at ?? "") >= prev.startedAt) {
+      out[k] = { status: r.status ?? "", startedAt: r.started_at ?? "", finishedAt: r.finished_at ?? "", error: r.error_summary ?? "", trigger: r.trigger_source ?? "" };
+    }
+  }
+  return out;
+}
+
+async function prospects(deps: ProcessDeps, params: Record<string, unknown>, now: Date) {
+  const t = await deps.store.tabs(["event_receipts", "review_queue", "conflicts"] as const);
+  let list = prospectsFromReceipts(t.event_receipts, deps.twentyPublicUrl, now);
+  const counts: Record<string, number> = {};
+  for (const p of list) counts[p.state] = (counts[p.state] ?? 0) + 1;
+  const state = str(params.state, 30);
+  const source = str(params.source, 30);
+  const search = str(params.search, 80).toLowerCase();
+  if (state === "attention") list = list.filter((p) => ["failed", "dead_letter", "retrying", "unknown"].includes(p.state));
+  else if (state) list = list.filter((p) => p.state === state);
+  if (source) list = list.filter((p) => p.sourceSystem === source);
+  if (search) list = list.filter((p) => `${p.subject} ${p.sourceRef}`.toLowerCase().includes(search));
+  const limit = int(params.limit, 25, 5, 100);
+  const offset = int(params.offset, 0, 0, 100000);
+  return {
+    total: list.length,
+    offset,
+    limit,
+    counts,
+    items: list.slice(offset, offset + limit),
+    review: t.review_queue.filter((r) => r.status === "open").reverse().map(reviewItem),
+    conflicts: t.conflicts.filter((c) => c.status === "open" || c.status === "").reverse().map((c) => conflictItem(c, deps.twentyPublicUrl)),
+  };
+}
+
+function companySummary(c: TwentyCompany, publicUrl: string) {
+  const domain = c.domainName?.primaryLinkUrl ?? "";
+  return {
+    id: c.id,
+    name: c.name ?? "",
+    domain: domain.replace(/^https?:\/\//, "").replace(/\/$/, ""),
+    employees: typeof c.employees === "number" ? c.employees : null,
+    industry: (c.industry as string | undefined) ?? "",
+    source: (c.prodtusSource as string | undefined) ?? "",
+    sourceRef: (c.prodtusSourceRef as string | undefined) ?? "",
+    lastEnrichedAt: (c.prodtusLastEnrichedAt as string | undefined) ?? "",
+    updatedAt: (c.updatedAt as string | undefined) ?? "",
+    icpScore: typeof c.prodtusIcpScore === "number" ? c.prodtusIcpScore : null,
+    icpBand: (c.prodtusIcpBand as string | undefined) ?? "",
+    url: companyLink(publicUrl, c.id),
+  };
+}
+
+async function accounts(deps: ProcessDeps, params: Record<string, unknown>, now: Date) {
+  const page = await deps.twenty.listCompanies({ search: str(params.search, 80), limit: int(params.limit, 25, 5, 60), cursor: str(params.cursor, 400) || undefined });
+  const t = await deps.store.tabs(["event_receipts", "conflicts"] as const);
+  const list = prospectsFromReceipts(t.event_receipts, deps.twentyPublicUrl, now);
+  const lastSync = new Map<string, Prospect>();
+  for (const p of list) if (p.companyId && !lastSync.has(p.companyId)) lastSync.set(p.companyId, p);
+  return {
+    total: page.total,
+    nextCursor: page.nextCursor ?? "",
+    items: page.companies.map((c) => {
+      const s = lastSync.get(c.id);
+      return {
+        ...companySummary(c, deps.twentyPublicUrl),
+        lastSyncAt: s?.finishedAt ?? "",
+        lastSyncSource: s?.sourceSystem ?? "",
+        openConflicts: t.conflicts.filter((x) => x.canonical_record_id === c.id && (x.status === "open" || x.status === "")).length,
+      };
+    }),
+  };
+}
+
+async function account(deps: ProcessDeps, params: Record<string, unknown>, now: Date) {
+  const id = str(params.id, 64);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { found: false, message: "Pick an account." };
+  const company = await deps.twenty.getCompany(id);
+  if (!company || company.deletedAt) return { found: false, message: "This company is not in Twenty (deleted or never created)." };
+  const [people, t] = await Promise.all([
+    deps.twenty.listPeopleByCompany(id),
+    deps.store.tabs(["event_receipts", "conflicts", "field_provenance", "identity_map", "signals", "icp_scores"] as const).catch(async () => ({
+      ...(await deps.store.tabs(["event_receipts", "conflicts", "field_provenance", "identity_map"] as const)),
+      signals: [] as Row[],
+      icp_scores: [] as Row[],
+    })),
+  ]);
+  const history = prospectsFromReceipts(t.event_receipts.filter((r) => r.twenty_company_id === id), deps.twentyPublicUrl, now);
+  const latestScore = t.icp_scores.filter((r) => r.company_id === id).pop();
+  return {
+    found: true,
+    company: companySummary(company, deps.twentyPublicUrl),
+    people: people.map((p) => ({
+      id: p.id,
+      name: [p.name?.firstName, p.name?.lastName].filter(Boolean).join(" "),
+      email: p.emails?.primaryEmail ?? "",
+      title: p.jobTitle ?? "",
+      source: (p.prodtusSource as string | undefined) ?? "",
+      url: `${deps.twentyPublicUrl.replace(/\/$/, "")}/object/person/${p.id}`,
+    })),
+    provenance: t.field_provenance.filter((r) => r.canonical_record_id === id).reverse().map((r) => ({ field: r.field, source: r.source_system, sourceRef: r.source_ref, observedAt: r.observed_at, writtenAt: r.written_at })),
+    conflicts: t.conflicts.filter((c) => c.canonical_record_id === id).reverse().map((c) => conflictItem(c, deps.twentyPublicUrl)),
+    sources: t.identity_map.filter((r) => r.canonical_record_id === id).map((r) => ({ system: r.source_system, type: r.source_object_type, id: r.source_record_id, matchRule: r.match_rule, lastSeenAt: r.last_seen_at })),
+    syncs: history,
+    signals: t.signals.filter((s) => s.company_id === id).reverse().slice(0, 20).map(signalItem),
+    icp: latestScore ? icpItem(latestScore) : null,
+  };
+}
+
+export function signalItem(s: Row) {
+  return {
+    id: s.signal_id,
+    companyId: s.company_id,
+    company: s.company_name,
+    domain: s.domain,
+    category: s.category,
+    title: s.title,
+    url: s.source_url,
+    observedAt: s.observed_at,
+    confidence: s.confidence === "" || s.confidence === undefined ? null : Number(s.confidence),
+    source: s.source_system,
+    status: s.status,
+  };
+}
+
+export function icpItem(r: Row) {
+  let reasons: unknown = [];
+  try {
+    reasons = JSON.parse(r.reasons || "[]");
+  } catch {
+    reasons = [];
+  }
+  return { score: Number(r.score), band: r.band, ruleVersion: r.rule_version, disqualified: r.disqualified === "true", reasons, scoredAt: r.scored_at };
+}
+
+async function signals(deps: ProcessDeps, params: Record<string, unknown>, now: Date) {
+  let rows: Row[] = [];
+  try {
+    rows = (await deps.store.tabs(["signals"] as const)).signals;
+  } catch {
+    return { available: false, items: [], total: 0, counts: {}, message: "The signals tab does not exist yet. Run scripts/setup-sheets.mjs." };
+  }
+  let list = rows.filter((s) => s.status !== "duplicate").reverse().map(signalItem);
+  const counts: Record<string, number> = {};
+  for (const s of list) counts[s.category ?? ""] = (counts[s.category ?? ""] ?? 0) + 1;
+  const category = str(params.category, 40);
+  const days = int(params.days, 30, 1, 365);
+  const minConfidence = Number(params.minConfidence ?? 0) || 0;
+  const since = now.getTime() - days * DAY;
+  list = list.filter((s) => within(s.observedAt, since));
+  if (category) list = list.filter((s) => s.category === category);
+  if (minConfidence) list = list.filter((s) => (s.confidence ?? 0) >= minConfidence);
+  const limit = int(params.limit, 25, 5, 100);
+  const offset = int(params.offset, 0, 0, 100000);
+  return { available: true, total: list.length, counts, offset, limit, items: list.slice(offset, offset + limit) };
+}
+
+async function workflows(deps: ProcessDeps, params: Record<string, unknown>, now: Date, ctx: ViewContext) {
+  const t = await deps.store.tabs(["workflow_runs", "event_receipts"] as const);
+  const since = now.getTime() - 7 * DAY;
+  const last = lastRuns(t.workflow_runs);
+  let twenty = { ok: true, message: "Reachable" };
+  try {
+    await deps.twenty.health();
+  } catch (e) {
+    twenty = { ok: false, message: (e as Error).message };
+  }
+  const key = str(params.workflow, 60);
+  const runs = t.workflow_runs.filter((r) => !key || r.workflow_key === key).reverse().slice(0, int(params.limit, 30, 5, 100));
+  return {
+    health: {
+      twenty,
+      sheets: { ok: true, message: "State sheet read" },
+      opengtm: ctx.openGtmConfigured ? { ok: last.opengtm_prospect_sync_v1?.status !== "failed", message: last.opengtm_prospect_sync_v1 ? `Last sync ${last.opengtm_prospect_sync_v1.status}` : "Configured, no sync yet" } : { ok: false, message: "Not configured" },
+    },
+    catalogue: WORKFLOW_CATALOGUE.map((w) => {
+      const recent = t.workflow_runs.filter((r) => r.workflow_key === w.key && within(r.started_at, since));
+      return {
+        ...w,
+        runnable: w.runnable && (w.key !== "opengtm_prospect_sync_v1" || Boolean(ctx.openGtmConfigured)),
+        last: last[w.key] ?? null,
+        succeeded7d: recent.filter((r) => r.status === "succeeded").length,
+        failed7d: recent.filter((r) => r.status === "failed").length,
+      };
+    }),
+    runs: runs.map((r) => ({
+      id: r.run_id,
+      workflow: r.workflow_key,
+      status: r.status,
+      trigger: r.trigger_source,
+      entityRef: r.entity_ref,
+      startedAt: r.started_at,
+      durationMs: Number(r.duration_ms || 0),
+      execution: r.n8n_execution_id,
+      error: r.error_summary,
+    })),
+    attention: prospectsFromReceipts(t.event_receipts, deps.twentyPublicUrl, now).filter((p) => ["failed", "dead_letter", "retrying", "unknown"].includes(p.state)),
+  };
+}
+
+// ── Actions ────────────────────────────────────────────────────────────────────────────────────
+
+const ActionRequest = z
+  .object({
+    request_id: z.string().uuid(),
+    actor: z.string().trim().min(3).max(200),
+    action: z.enum(["review.resolve", "conflict.resolve", "event.release", "workflow.run"]),
+    entity_ref: z.string().trim().min(1).max(300),
+    payload: z.record(z.unknown()).default({}),
+  })
+  .strict();
+
+export type ActionReply = { ok: boolean; status: "done" | "duplicate" | "rejected" | "failed"; message: string; request_id?: string; result?: unknown };
+
+/** Starts a runnable workflow in-process and returns its summary. Provided by the n8n Code node. */
+export type WorkflowRunners = Partial<Record<string, (ctx: { actor: string; requestId: string }) => Promise<Record<string, unknown>>>>;
+
+export async function workbenchAction(deps: ProcessDeps, raw: unknown, ctx: { now?: () => Date; runners?: WorkflowRunners } = {}): Promise<ActionReply> {
+  const parsed = ActionRequest.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false, status: "rejected", message: `Bad request: ${issuesOf(parsed).join("; ")}` };
+  }
+  const req = parsed.data;
+  const clock = ctx.now ?? (() => new Date());
+  const action = `workbench.${req.action}`;
+
+  // Idempotent on request_id: a retried click returns the first outcome and changes nothing.
+  const seen = (await deps.store.find("audit_log", "correlation_id", req.request_id)).find((r) => r.action === action);
+  if (seen) {
+    return { ok: seen.outcome === "done", status: "duplicate", request_id: req.request_id, message: `Already handled: ${seen.details ? JSON.parse(seen.details).message ?? seen.outcome : seen.outcome}` };
+  }
+
+  let reply: ActionReply;
+  let entityType = "";
+  try {
+    switch (req.action) {
+      case "review.resolve":
+        entityType = "review_item";
+        reply = await resolveReview(deps, req, clock);
+        break;
+      case "conflict.resolve":
+        entityType = "conflict";
+        reply = await resolveConflict(deps, req, clock);
+        break;
+      case "event.release":
+        entityType = "idempotency_key";
+        reply = await releaseEvent(deps, req, clock);
+        break;
+      case "workflow.run":
+        entityType = "workflow";
+        reply = await runWorkflow(req, ctx.runners ?? {});
+        break;
+    }
+  } catch (e) {
+    reply = { ok: false, status: "failed", message: `Failed: ${(e as Error).message}` };
+  }
+  reply.request_id = req.request_id;
+  // Rejections that changed nothing are not recorded, so the same request can be sent again once fixed.
+  if (reply.status === "done" || reply.status === "failed") {
+    await deps.store.append("audit_log", {
+      ts: clock().toISOString(),
+      actor: req.actor,
+      action,
+      entity_type: entityType,
+      entity_ref: req.entity_ref,
+      outcome: reply.status,
+      correlation_id: req.request_id,
+      details: JSON.stringify({ message: reply.message, payload: req.payload }).slice(0, 2000),
+    });
+  }
+  return reply;
+}
+
+type Req = z.infer<typeof ActionRequest>;
+
+async function resolveReview(deps: ProcessDeps, req: Req, clock: () => Date): Promise<ActionReply> {
+  const decision = str(req.payload.decision, 20);
+  if (decision !== "resolved" && decision !== "dismissed") return { ok: false, status: "rejected", message: "Decision must be resolved or dismissed." };
+  const [row] = await deps.store.find("review_queue", "review_id", req.entity_ref);
+  if (!row) return { ok: false, status: "rejected", message: "Review item not found." };
+  if (row.status !== "open") return { ok: false, status: "rejected", message: `Already ${row.status} by ${row.resolved_by || "someone"}.` };
+  const at = clock().toISOString();
+  await deps.store.update("review_queue", Number(row._row), { status: decision, resolved_by: req.actor, resolved_at: at });
+  const [after] = await deps.store.find("review_queue", "review_id", req.entity_ref);
+  if (after?.status !== decision) return { ok: false, status: "failed", message: "The change did not stick; reload and try again." };
+  return { ok: true, status: "done", message: decision === "resolved" ? "Marked as resolved." : "Dismissed.", result: reviewItem(after) };
+}
+
+async function resolveConflict(deps: ProcessDeps, req: Req, clock: () => Date): Promise<ActionReply> {
+  const decision = str(req.payload.decision, 20);
+  if (decision !== "keep_current" && decision !== "apply_proposed") return { ok: false, status: "rejected", message: "Decision must be keep_current or apply_proposed." };
+  const [row] = await deps.store.find("conflicts", "conflict_id", req.entity_ref);
+  if (!row) return { ok: false, status: "rejected", message: "Conflict not found." };
+  if (row.status && row.status !== "open") return { ok: false, status: "rejected", message: `Already ${row.status}.` };
+  const at = clock().toISOString();
+  if (decision === "keep_current") {
+    await deps.store.update("conflicts", Number(row._row), { status: "kept_current" });
+    const [after] = await deps.store.find("conflicts", "conflict_id", req.entity_ref);
+    if (after?.status !== "kept_current") return { ok: false, status: "failed", message: "The change did not stick; reload and try again." };
+    return { ok: true, status: "done", message: `Kept the CRM value for ${row.field}.` };
+  }
+  // apply_proposed: an operator's explicit choice to overwrite one company field.
+  const field = row.field ?? "";
+  if (row.entity_type !== "company" || !COMPANY_POLICY[field]) return { ok: false, status: "rejected", message: `Only company fields can be applied from here (${row.entity_type}.${field}).` };
+  const company = await deps.twenty.getCompany(row.canonical_record_id ?? "");
+  if (!company || company.deletedAt) return { ok: false, status: "rejected", message: "The company is no longer in Twenty." };
+  const current = String(currentCompanyValues(company)[field] ?? "");
+  if (current !== (row.current_value ?? "")) {
+    return { ok: false, status: "rejected", message: `Someone changed ${field} in Twenty since this conflict was logged (now "${current}"). Review it in Twenty.` };
+  }
+  const proposed = row.proposed_value ?? "";
+  if (field === "employees" && !/^\d+$/.test(proposed)) return { ok: false, status: "rejected", message: "Proposed employees value is not a whole number." };
+  await deps.twenty.updateCompany(company.id, toTwentyCompanyPatch({ [field]: proposed }));
+  const check = await deps.twenty.getCompany(company.id);
+  if (String(currentCompanyValues(check ?? company)[field] ?? "") !== proposed) {
+    return { ok: false, status: "failed", message: `Twenty did not keep the new ${field}; nothing recorded as applied.` };
+  }
+  await deps.store.update("conflicts", Number(row._row), { status: "applied" });
+  await deps.store.append("field_provenance", {
+    entity_type: "company", canonical_record_id: company.id, field, source_system: row.proposed_source ?? "", source_ref: `conflict:${row.conflict_id} approved by ${req.actor}`,
+    observed_at: row.created_at ?? "", written_at: at, correlation_id: req.request_id,
+  });
+  return { ok: true, status: "done", message: `Updated ${field} in Twenty to "${proposed}".` };
+}
+
+async function releaseEvent(deps: ProcessDeps, req: Req, _clock: () => Date): Promise<ActionReply> {
+  const receipts = await deps.store.find("event_receipts", "idempotency_key", req.entity_ref);
+  if (!receipts.length) return { ok: false, status: "rejected", message: "No sync found for that key." };
+  if (receipts.some((r) => r.status === "succeeded")) return { ok: false, status: "rejected", message: "This record already synced; nothing to retry." };
+  if (receipts.some((r) => r.status === "processing" && r.received_at && Date.now() - Date.parse(r.received_at) < STALE_PROCESSING_MS)) {
+    return { ok: false, status: "rejected", message: "A sync for this record is running now. Wait a minute and reload." };
+  }
+  const toRelease = receipts.filter((r) => r.status === "failed" || r.status === "dead_letter");
+  if (!toRelease.length) return { ok: false, status: "rejected", message: "Nothing failed for this record." };
+  for (const r of toRelease) await deps.store.update("event_receipts", Number(r._row), { status: "released" });
+  const after = await deps.store.find("event_receipts", "idempotency_key", req.entity_ref);
+  if (after.some((r) => r.status === "failed" || r.status === "dead_letter")) return { ok: false, status: "failed", message: "Some attempts could not be cleared; reload and try again." };
+  const source = receipts[0]!.source_system;
+  const next = source === "opengtm" ? "the next OpenGTM sync" : "the next reconciliation";
+  return { ok: true, status: "done", message: `Cleared ${toRelease.length} failed attempt(s). ${next[0]!.toUpperCase()}${next.slice(1)} will retry it, or run it now.` };
+}
+
+async function runWorkflow(req: Req, runners: WorkflowRunners): Promise<ActionReply> {
+  const info = WORKFLOW_CATALOGUE.find((w) => w.key === req.entity_ref);
+  if (!info || !info.runnable) return { ok: false, status: "rejected", message: "That workflow cannot be started from the workbench." };
+  const run = runners[info.key];
+  if (!run) return { ok: false, status: "rejected", message: `${info.name} is not configured on this server.` };
+  const summary = await run({ actor: req.actor, requestId: req.request_id });
+  const failed = Number(summary.failed ?? 0);
+  return {
+    ok: failed === 0,
+    status: failed === 0 ? "done" : "failed",
+    message: failed === 0 ? `${info.name} finished.` : `${info.name} finished with ${failed} failed record(s); see Workflow centre.`,
+    result: summary,
+  };
+}
+
+/** A workflow_runs row for runs started from the workbench. */
+export function workbenchRunRow(workflowKey: string, started: Date, finished: Date, status: string, executionId: string, requestId: string, error = "") {
+  return {
+    run_id: randomUUID(), workflow_key: workflowKey, workflow_version: "1.0.0", trigger_source: "workbench", entity_ref: "",
+    status, started_at: started.toISOString(), finished_at: finished.toISOString(), duration_ms: finished.getTime() - started.getTime(),
+    correlation_id: requestId, n8n_execution_id: executionId, error_summary: error,
+  };
+}

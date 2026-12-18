@@ -1,3 +1,4 @@
+import { issuesOf } from "./http";
 import { z } from "zod";
 
 /** Max accepted request body, in bytes. Apps Script sends one row (or a small batch) at a time. */
@@ -60,7 +61,7 @@ export function parseEnvelope(json: unknown): ParseResult {
     return {
       ok: false,
       reason: "schema_invalid",
-      details: r.error.issues.slice(0, 10).map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`),
+      details: issuesOf(r).slice(0, 10),
     };
   }
   return { ok: true, envelope: r.data };

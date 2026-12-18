@@ -122,6 +122,34 @@ export class TwentyClient {
     return j.data.updatePerson;
   }
 
+  /** One page of companies, newest change first, optionally narrowed by name or website. */
+  async listCompanies(opts: { search?: string; limit?: number; cursor?: string } = {}): Promise<{ companies: TwentyCompany[]; total: number; nextCursor?: string }> {
+    const q = new URLSearchParams({ limit: String(Math.min(Math.max(opts.limit ?? 25, 1), 60)), order_by: "updatedAt[DescNullsLast]" });
+    const term = (opts.search ?? "").trim().replace(/["%_\\(),]/g, "").slice(0, 80);
+    if (term) q.set("filter", `or(name[ilike]:"%${term}%",domainName.primaryLinkUrl[ilike]:"%${term}%")`);
+    if (opts.cursor) q.set("starting_after", opts.cursor);
+    const j = await this.call<{ data: { companies: TwentyCompany[] }; totalCount?: number; pageInfo?: { hasNextPage?: boolean; endCursor?: string } }>(
+      "GET",
+      `/rest/companies?${q.toString()}`,
+    );
+    return {
+      companies: j.data.companies ?? [],
+      total: j.totalCount ?? (j.data.companies ?? []).length,
+      nextCursor: j.pageInfo?.hasNextPage ? j.pageInfo.endCursor : undefined,
+    };
+  }
+
+  /** Number of companies in the workspace (Twenty returns totalCount with any list call). */
+  async countCompanies(): Promise<number> {
+    return (await this.listCompanies({ limit: 1 })).total;
+  }
+
+  async listPeopleByCompany(companyId: string): Promise<TwentyPerson[]> {
+    const filter = `companyId[eq]:"${companyId.replace(/["\\]/g, "")}"`;
+    const j = await this.call<{ data: { people: TwentyPerson[] } }>("GET", `/rest/people?limit=60&filter=${encodeURIComponent(filter)}`);
+    return j.data.people ?? [];
+  }
+
   companyUrl(id: string): string {
     return `${this.base}/object/company/${id}`;
   }

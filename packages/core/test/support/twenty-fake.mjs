@@ -9,11 +9,20 @@ export function createTwentyFake({ failNext = [] } = {}) {
   const failures = [...failNext]; // e.g. [{ method: "POST", path: "/rest/companies", status: 503 }]
 
   const json = (status, body) => ({ status, text: JSON.stringify(body), headers: {} });
+  // Supports `field[ilike]:"%x%"`, `field[eq]:"x"` and `or(a,b,...)` of those.
   function parseFilter(q) {
-    const m = /^([a-zA-Z.]+)\[ilike\]:"(.*)"$/.exec(q || "");
+    if (!q) return null;
+    const or = /^or\((.*)\)$/.exec(q);
+    if (or) {
+      const parts = or[1].split(/,(?=[a-zA-Z.]+\[)/).map(parseFilter);
+      return (x) => parts.some((p) => p && p(x));
+    }
+    const m = /^([a-zA-Z.]+)\[(ilike|eq)\]:"(.*)"$/.exec(q);
     if (!m) return null;
-    const re = new RegExp("^" + m[2].replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*") + "$", "i");
-    return { path: m[1].split("."), re };
+    const path = m[1].split(".");
+    if (m[2] === "eq") return (x) => String(get(x, path) ?? "") === m[3];
+    const re = new RegExp("^" + m[3].replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*") + "$", "i");
+    return (x) => re.test(String(get(x, path) ?? ""));
   }
   const get = (o, path) => path.reduce((x, k) => (x == null ? x : x[k]), o);
 
@@ -33,8 +42,13 @@ export function createTwentyFake({ failNext = [] } = {}) {
       if (req.method === "GET") {
         const flt = parseFilter(u.searchParams.get("filter"));
         let list = [...store.values()].filter((x) => !x.deletedAt);
-        if (flt) list = list.filter((x) => flt.re.test(String(get(x, flt.path) ?? "")));
-        return json(200, { data: { [m[1]]: list }, totalCount: list.length });
+        if (flt) list = list.filter(flt);
+        const total = list.length;
+        const start = Number(u.searchParams.get("starting_after") || 0);
+        const limit = Number(u.searchParams.get("limit") || 60);
+        const page = list.slice(start, start + limit);
+        const pageInfo = { hasNextPage: start + limit < total, endCursor: String(start + page.length) };
+        return json(200, { data: { [m[1]]: page }, totalCount: total, pageInfo });
       }
       if (req.method === "POST") {
         const rec = { id: randomUUID(), createdAt: new Date().toISOString(), deletedAt: null, ...body };

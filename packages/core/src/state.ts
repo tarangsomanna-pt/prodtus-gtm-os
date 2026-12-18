@@ -5,13 +5,15 @@ import type { SheetsClient, Row } from "./sheets";
  * Only n8n's service account writes here. Column lists are the contract; scripts/setup-sheets.mjs
  * creates tabs and header rows from this file, and readers map by header name.
  */
-export const STATE_SCHEMA_VERSION = "2";
+export const STATE_SCHEMA_VERSION = "3";
 
 export const STATE_TABS = {
   event_receipts: [
     "event_id", "idempotency_key", "claim_token", "event_type", "source_system", "source_ref",
     "content_hash", "received_at", "status", "attempts", "correlation_id", "n8n_execution_id",
     "outcome", "twenty_company_id", "twenty_person_id", "error_code", "error_summary", "finished_at",
+    // v3: company name and domain, so the workbench can list prospects without another lookup.
+    "subject",
   ],
   identity_map: [
     "source_system", "source_object_type", "source_record_id", "canonical_object_type",
@@ -31,6 +33,15 @@ export const STATE_TABS = {
   ],
   field_provenance: [
     "entity_type", "canonical_record_id", "field", "source_system", "source_ref", "observed_at", "written_at", "correlation_id",
+  ],
+  // v3: buying signals from OpenGTM (Phase 5), deduplicated by dedupe_key.
+  signals: [
+    "signal_id", "dedupe_key", "observed_at", "company_id", "company_name", "domain", "category", "title",
+    "source_url", "confidence", "source_system", "source_ref", "status", "created_at", "correlation_id",
+  ],
+  // v3: deterministic ICP scores with their reasons and rule version (Phase 5). Latest row per company wins.
+  icp_scores: [
+    "company_id", "domain", "score", "band", "rule_version", "disqualified", "reasons", "input_hash", "scored_at", "correlation_id",
   ],
   audit_log: ["ts", "actor", "action", "entity_type", "entity_ref", "outcome", "correlation_id", "details"],
   config: ["key", "value", "description"],
@@ -66,5 +77,15 @@ export class StateStore {
 
   async all(tab: StateTab): Promise<Row[]> {
     return this.sheets.readRows(this.spreadsheetId, tab);
+  }
+
+  /** Several tabs in one read. */
+  tabs<T extends StateTab>(tabs: readonly T[]): Promise<Record<T, Row[]>> {
+    return this.sheets.readTabs(this.spreadsheetId, tabs);
+  }
+
+  /** True when the live header has the column (columns added in a newer schema may be missing). */
+  async hasColumn(tab: StateTab, column: string): Promise<boolean> {
+    return (await this.sheets.header(this.spreadsheetId, tab)).includes(column);
   }
 }

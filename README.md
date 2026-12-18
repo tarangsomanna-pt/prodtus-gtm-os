@@ -12,7 +12,9 @@ This repository holds only Prodtus glue code and configuration. The upstream app
   reconciliation, error handling. See [acceptance results](docs/testing/acceptance.md).
 - **Phase 3 done:** approved OpenGTM rows sync into Twenty with enrichment, provenance and conflict
   logging, sharing the intake's matching and idempotency ([how it works](docs/integrations/opengtm-twenty.md)).
-- **Next:** Phase 4 (Appsmith workbench; needs the Prodtus design system).
+- **Phase 4 done:** Appsmith workbench in the Prodtus design system: Overview, Prospecting queue,
+  Accounts, Signals, Workflow centre ([runbook](docs/runbooks/appsmith.md), ADR 0007).
+- Decisions taken while the owner was away, and questions for them: [open questions](docs/plan/open-questions.md).
 - Plan: [docs/plan/poc-plan.md](docs/plan/poc-plan.md).
 
 ## Layout

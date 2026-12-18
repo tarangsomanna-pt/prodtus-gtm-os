@@ -30,3 +30,15 @@ It ingests three synthetic rows (approved, unapproved, and one for a company see
 a hand-set industry), runs the sync twice through the keyed webhook and checks Twenty and the
 State sheet: one company per domain, contact linked, unapproved row absent, empty field filled,
 hand-set values kept with a conflict recorded, provenance and run rows written, second run a no-op.
+
+## Workbench API (Phase 4)
+
+```bash
+./scripts/e2e-workbench.sh
+```
+Checks the keyed view/action webhooks the Appsmith app uses: wrong key rejected, every view
+answers from live data, unknown views/actions and non-allowlisted workflows are refused, Run now
+runs reconciliation once (a repeated request is a duplicate) and the run shows up.
+
+The pages themselves were checked in headless Chrome against a local Appsmith (see
+docs/runbooks/appsmith.md); that check is manual.

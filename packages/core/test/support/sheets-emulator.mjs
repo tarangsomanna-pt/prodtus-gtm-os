@@ -65,6 +65,21 @@ export function createSheetsEmulator() {
       }
       return { status: 200, json: { totalUpdatedCells: body.data.length } };
     }
+    m = /^\/v4\/spreadsheets\/([^/]+)\/values:batchGet$/.exec(u.pathname);
+    if (m && method === "GET") {
+      const id = decodeURIComponent(m[1]);
+      const valueRanges = u.searchParams.getAll("ranges").map((r) => {
+        const { tab: t } = parseRange(r);
+        const trimmed = tab(id, t).map((row) => {
+          const copy = (row || []).map(cell);
+          while (copy.length && copy[copy.length - 1] === "") copy.pop();
+          return copy;
+        });
+        while (trimmed.length && trimmed[trimmed.length - 1].length === 0) trimmed.pop();
+        return trimmed.length ? { range: t, values: trimmed } : { range: t };
+      });
+      return { status: 200, json: { valueRanges } };
+    }
     m = /^\/v4\/spreadsheets\/([^/]+)\/values\/(.+?)(:append)?$/.exec(u.pathname);
     if (!m) return { status: 404, json: { error: { message: "not emulated: " + u.pathname } } };
     const id = decodeURIComponent(m[1]);

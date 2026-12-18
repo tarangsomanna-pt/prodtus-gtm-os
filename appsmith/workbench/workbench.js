@@ -1,0 +1,550 @@
+/* Prodtus workbench: one Custom widget per Appsmith page renders the whole page in the Prodtus
+   design system. Data comes in through appsmith.model (bound to the page's queries); clicks go out
+   through appsmith.triggerEvent. No secrets here: queries run on the Appsmith server.
+   All text is set with textContent (h() below); links are checked to be http(s). */
+(function () {
+  "use strict";
+
+  var PAGES = [
+    { id: "overview", label: "Overview", appsmith: "Overview" },
+    { id: "prospects", label: "Prospecting queue", appsmith: "Prospecting queue" },
+    { id: "accounts", label: "Accounts", appsmith: "Accounts" },
+    { id: "signals", label: "Signals", appsmith: "Signals" },
+    { id: "workflows", label: "Workflow centre", appsmith: "Workflow centre" },
+  ];
+
+  // Lucide icons (ISC), 1.5px stroke, drawn with currentColor.
+  var ICONS = {
+    check: '<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
+    x: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/>',
+    alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    arrow: '<path d="M5 12h14M12 5l7 7-7 7"/>',
+  };
+  function icon(name) {
+    var s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 24 24");
+    s.setAttribute("fill", "none");
+    s.setAttribute("stroke", "currentColor");
+    s.setAttribute("stroke-width", "1.5");
+    s.setAttribute("stroke-linecap", "round");
+    s.setAttribute("stroke-linejoin", "round");
+    s.setAttribute("aria-hidden", "true");
+    s.innerHTML = ICONS[name] || ""; // constant markup above, never data
+    return s;
+  }
+
+  // ── tiny DOM helper: h("div", {class: "x", onclick: fn}, child, "text") ──
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        var v = attrs[k];
+        if (v === undefined || v === null || v === false) return;
+        if (k.indexOf("on") === 0 && typeof v === "function") el.addEventListener(k.slice(2), v);
+        else if (k === "class") el.className = v;
+        else if (k === "text") el.textContent = String(v);
+        else el.setAttribute(k, v === true ? "" : String(v));
+      });
+    }
+    for (var i = 2; i < arguments.length; i++) append(el, arguments[i]);
+    return el;
+  }
+  function append(el, c) {
+    if (c === undefined || c === null || c === false) return;
+    if (Array.isArray(c)) return c.forEach(function (x) { append(el, x); });
+    el.appendChild(typeof c === "object" ? c : document.createTextNode(String(c)));
+  }
+  function safeUrl(u) {
+    return typeof u === "string" && /^https?:\/\//i.test(u) ? u : null;
+  }
+  function extLink(url, label) {
+    var u = safeUrl(url);
+    if (!u) return h("span", { class: "wb-meta" }, "No link");
+    return h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, label, h("span", { class: "sr-only" }, " (opens in a new tab)"));
+  }
+  function fmtNum(n) {
+    return typeof n === "number" ? n.toLocaleString("en-GB") : "—";
+  }
+  function when(iso) {
+    if (!iso) return h("span", { class: "wb-meta" }, "—");
+    var t = Date.parse(iso);
+    if (isNaN(t)) return h("span", {}, iso);
+    var mins = Math.round((Date.now() - t) / 60000);
+    var rel = mins < 1 ? "just now" : mins < 60 ? mins + " min ago" : mins < 1440 ? Math.round(mins / 60) + " h ago" : Math.round(mins / 1440) + " d ago";
+    return h("time", { datetime: iso, title: new Date(t).toLocaleString("en-GB") }, rel);
+  }
+  function uuid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    var b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    b[6] = (b[6] & 15) | 64;
+    b[8] = (b[8] & 63) | 128;
+    var x = Array.prototype.map.call(b, function (v) { return (v + 256).toString(16).slice(1); }).join("");
+    return x.slice(0, 8) + "-" + x.slice(8, 12) + "-" + x.slice(12, 16) + "-" + x.slice(16, 20) + "-" + x.slice(20);
+  }
+
+  var STATES = {
+    succeeded: ["success", "check", "Synced"],
+    needs_review: ["warning", "alert", "Needs review"],
+    retrying: ["warning", "clock", "Retrying"],
+    failed: ["error", "x", "Failed"],
+    dead_letter: ["error", "x", "Stopped"],
+    running: ["info", "clock", "Running"],
+    queued: ["info", "clock", "Queued for retry"],
+    unknown: ["warning", "alert", "Unknown"],
+    open: ["warning", "alert", "Open"],
+    resolved: ["success", "check", "Resolved"],
+    dismissed: ["muted", "info", "Dismissed"],
+    kept_current: ["success", "check", "Kept CRM value"],
+    applied: ["success", "check", "Applied"],
+    ok: ["success", "check", "OK"],
+    down: ["error", "x", "Down"],
+    off: ["muted", "info", "Not configured"],
+    processing: ["info", "clock", "Running"],
+  };
+  function status(key, label) {
+    var s = STATES[key] || ["muted", "info", key || "—"];
+    return h("span", { class: "pt-status pt-status--" + s[0] }, icon(s[1]), label || s[2]);
+  }
+  var SOURCES = { google_sheets: "Sheets intake", opengtm: "OpenGTM" };
+
+  // ── state ──
+  var model = {};
+  var ui = { params: {}, selected: null, pending: null, toast: null, confirm: null, lastY: 200 };
+  document.addEventListener("click", function (e) { if (e.isTrusted || e.pageY) ui.lastY = e.pageY || ui.lastY; }, true);
+  function nearClick(offset) { return "top:" + Math.max(16, ui.lastY + offset) + "px"; }
+  var root;
+
+  function page() {
+    return model.page || "overview";
+  }
+  function trigger(name, ctx) {
+    if (window.appsmith) appsmith.triggerEvent(name, ctx || {});
+  }
+  function load(params) {
+    ui.params = params || {};
+    trigger("onLoad", { params: ui.params });
+  }
+  function loadDetail(id) {
+    ui.selected = id;
+    trigger("onDetail", { params: { id: id } });
+    render();
+  }
+  function act(action, entityRef, payload, opts) {
+    var go = function () {
+      var id = uuid();
+      ui.pending = { id: id, action: action };
+      trigger("onAction", { request_id: id, action: action, entity_ref: entityRef, payload: payload || {} });
+      render();
+    };
+    if (opts && opts.confirm) {
+      ui.confirm = { title: opts.confirm.title, body: opts.confirm.body, label: opts.confirm.label, go: go };
+      render();
+    } else go();
+  }
+  function nav(id) {
+    var p = PAGES.filter(function (x) { return x.id === id; })[0];
+    if (p) trigger("onNavigate", { page: p.appsmith, query: {} });
+  }
+
+  function onModel(m) {
+    model = m || {};
+    // An action we started has come back: tell the operator, then refresh what they see.
+    var a = model.action;
+    if (ui.pending && a && a.request_id === ui.pending.id && !model.actionLoading) {
+      ui.toast = { ok: !!a.ok, text: a.message || (a.ok ? "Done." : "Something went wrong.") };
+      ui.pending = null;
+      setTimeout(function () { ui.toast = null; render(); }, 6000);
+      load(ui.params);
+      if (ui.selected) trigger("onDetail", { params: { id: ui.selected } });
+    }
+    render();
+  }
+
+  // ── shell ──
+  function render() {
+    if (!root) return;
+    var main = h("main", { class: "wb-main", id: "main" });
+    var data = model.data;
+    if (model.loading && !data) main.appendChild(loading());
+    else if (data && data.ok === false) main.appendChild(errorBox(data.message || "This view could not load."));
+    else if (!data) main.appendChild(errorBox("No data yet. If this stays, the workbench API datasource may be missing its key (see docs/runbooks/appsmith.md)."));
+    else main.appendChild(VIEWS[page()](data));
+    var shell = h("div", { class: "wb pt-root" }, header(), main, toast(), confirmBox());
+    root.replaceChildren(shell);
+  }
+
+  function header() {
+    return h("header", { class: "wb-header" },
+      h("div", { class: "wb-bar" },
+        h("a", { class: "wb-logo", href: "#main", "aria-label": "prodtus workbench, skip to content" },
+          h("span", { class: "wb-logo__mark" }, h("img", { src: LOGO_SRC, alt: "prodtus" })), h("span", {}, "GTM workbench")),
+        h("nav", { class: "wb-nav", "aria-label": "Workbench pages" },
+          PAGES.map(function (p) {
+            return h("button", { type: "button", "aria-current": p.id === page() ? "page" : null, onclick: function () { nav(p.id); } }, p.label);
+          })),
+        model.user ? h("span", { class: "wb-user" }, model.user) : null));
+  }
+  function head(overline, title, sub, right) {
+    return h("div", { class: "wb-head" },
+      h("div", {}, h("p", { class: "wb-overline" }, overline), h("h1", { class: "wb-title" }, title), sub ? h("p", { class: "wb-sub" }, sub) : null),
+      right || null);
+  }
+  function loading() {
+    return h("div", { role: "status" }, h("p", { class: "wb-loading" }, icon("clock"), "Loading…"),
+      h("div", { class: "wb-skel", style: "width:40%" }), h("div", { class: "wb-skel", style: "width:70%" }), h("div", { class: "wb-skel", style: "width:55%" }));
+  }
+  function errorBox(msg) {
+    return h("div", { class: "wb-error", role: "alert" },
+      h("h3", {}, icon("x"), "Could not load this page"),
+      h("p", {}, msg),
+      h("button", { class: "pt-btn pt-btn--secondary wb-btn-sm", type: "button", onclick: function () { load(ui.params); } }, "Try again"));
+  }
+  function empty(title, text) {
+    return h("div", { class: "wb-empty" }, h("h3", { class: "wb-h3" }, title), text ? h("p", {}, text) : null);
+  }
+  function toast() {
+    if (!ui.toast && !ui.pending) return h("div", { class: "sr-only", role: "status", "aria-live": "polite" });
+    if (ui.pending) return h("div", { class: "wb-toast", style: nearClick(24), role: "status", "aria-live": "polite" }, icon("clock"), "Working on it…");
+    return h("div", { class: "wb-toast " + (ui.toast.ok ? "wb-toast--ok" : "wb-toast--bad"), style: nearClick(24), role: "status", "aria-live": "polite" },
+      icon(ui.toast.ok ? "check" : "x"), ui.toast.text);
+  }
+  function confirmBox() {
+    if (!ui.confirm) return null;
+    var c = ui.confirm;
+    var close = function () { ui.confirm = null; render(); };
+    var box = h("div", { class: "wb-modal-back", onkeydown: function (e) { if (e.key === "Escape") close(); } },
+      h("div", { class: "wb-modal", style: "margin-" + nearClick(-160), role: "dialog", "aria-modal": "true", "aria-labelledby": "wb-confirm-title" },
+        h("h2", { class: "wb-h2", id: "wb-confirm-title" }, c.title),
+        h("p", {}, c.body),
+        h("div", { class: "wb-actions" },
+          h("button", { class: "pt-btn pt-btn--primary", type: "button", "data-confirm": "yes", onclick: function () { ui.confirm = null; c.go(); } }, c.label),
+          h("button", { class: "pt-btn pt-btn--secondary", type: "button", onclick: close }, "Cancel"))));
+    setTimeout(function () { var b = box.querySelector("button"); if (b) b.focus(); }, 0);
+    return box;
+  }
+  function busy() {
+    return !!ui.pending || !!model.actionLoading;
+  }
+  function btn(label, onclick, kind) {
+    return h("button", { class: "pt-btn wb-btn-sm " + (kind === "primary" ? "pt-btn--primary" : "pt-btn--secondary"), type: "button", disabled: busy() || !onclick || null, onclick: onclick || null }, label);
+  }
+  function table(cols, rows, opts) {
+    opts = opts || {};
+    return h("div", { class: "wb-table-wrap" },
+      h("table", { class: "wb-table" },
+        opts.caption ? h("caption", { class: "sr-only" }, opts.caption) : null,
+        h("thead", {}, h("tr", {}, cols.map(function (c) { return h("th", { scope: "col", class: c.num ? "num" : null }, c.label); }))),
+        h("tbody", {}, rows.map(function (r) {
+          var tr = h("tr", opts.onRow ? {
+            class: "is-link", tabindex: "0", "aria-selected": opts.selected && opts.selected(r) ? "true" : null,
+            onclick: function () { opts.onRow(r); }, onkeydown: function (e) { if (e.key === "Enter") opts.onRow(r); },
+          } : {});
+          cols.forEach(function (c) { tr.appendChild(h("td", { class: c.num ? "num" : null }, c.cell(r))); });
+          return tr;
+        }))));
+  }
+  function subjectCell(p) {
+    return [h("div", { class: "wb-cell-main" }, p.subject || "(no company name)"), h("div", { class: "wb-cell-sub" }, SOURCES[p.sourceSystem] || p.sourceSystem)];
+  }
+
+  // ── review items and conflicts (used on Overview and Prospecting queue) ──
+  function reviewList(items, withActions) {
+    if (!items.length) return empty("Nothing waiting for review", "New records that need a person show up here.");
+    return h("ul", { class: "wb-list" }, items.map(function (r) {
+      return h("li", {},
+        h("div", {}, h("div", { class: "wb-cell-main" }, r.reasonText || r.reason),
+          h("div", { class: "wb-cell-sub" }, (r.sourceRef || "") + " · ", when(r.createdAt)),
+          r.details ? h("div", { class: "wb-cell-sub" }, r.details) : null),
+        withActions ? h("div", { class: "wb-actions" },
+          btn("Resolved", function () { act("review.resolve", r.id, { decision: "resolved" }); }),
+          btn("Dismiss", function () { act("review.resolve", r.id, { decision: "dismissed" }); })) : status(r.status));
+    }));
+  }
+  function conflictList(items, withActions) {
+    if (!items.length) return empty("No field conflicts", "When a source disagrees with a value already in Twenty, it is logged here and Twenty is left alone.");
+    return h("ul", { class: "wb-list" }, items.map(function (c) {
+      return h("li", {},
+        h("div", {},
+          h("div", { class: "wb-cell-main" }, c.field + " on ", c.recordUrl ? extLink(c.recordUrl, "this company") : c.entityType),
+          h("div", { class: "wb-cell-sub" }, "In Twenty: “" + (c.current || "") + "” · " + (SOURCES[c.source] || c.source) + " says: “" + (c.proposed || "") + "”"),
+          h("div", { class: "wb-cell-sub" }, when(c.createdAt))),
+        withActions && c.status === "open" ? h("div", { class: "wb-actions" },
+          btn("Keep CRM value", function () { act("conflict.resolve", c.id, { decision: "keep_current" }); }),
+          c.canApply ? btn("Use new value", function () {
+            act("conflict.resolve", c.id, { decision: "apply_proposed" }, { confirm: {
+              title: "Change " + c.field + " in Twenty?",
+              body: "This replaces “" + c.current + "” with “" + c.proposed + "” on the company in Twenty. It is checked against the current value first and recorded with your name.",
+              label: "Change it" } });
+          }) : null) : status(c.status));
+    }));
+  }
+
+  // ── views ──
+  var VIEWS = {};
+
+  VIEWS.overview = function (d) {
+    var maxDay = Math.max.apply(null, [1].concat(d.chart.map(function (b) { return b.succeeded + b.failed + b.review; })));
+    return h("div", {},
+      head("Today", "Overview", "Live numbers from Twenty and the integration log. Nothing here is sample data.",
+        h("span", { class: "wb-meta" }, "Updated ", when(d.generatedAt))),
+      h("div", { class: "wb-grid wb-grid--kpi" }, d.kpis.map(function (k) {
+        return h("div", { class: "wb-kpi" },
+          h("div", { class: "wb-kpi__num" + (k.available ? (k.id === "review" && k.value ? " wb-kpi__num--accent" : "") : " wb-kpi__num--na") }, k.available ? fmtNum(k.value) : "Unavailable"),
+          h("div", { class: "wb-kpi__label" }, k.label),
+          h("div", { class: "wb-kpi__note" }, k.note));
+      })),
+      h("div", { class: "wb-section wb-split" },
+        h("section", { class: "wb-panel", "aria-labelledby": "chart-h" },
+          h("h2", { class: "wb-h2", id: "chart-h" }, chartTitle(d.chart)),
+          h("div", { class: "wb-chart", role: "img", "aria-label": chartLabel(d.chart) }, d.chart.map(function (b) {
+            var pct = function (n) { return (n / maxDay * 100).toFixed(1) + "%"; };
+            return h("div", { class: "wb-bar-col", title: b.day + ": " + b.succeeded + " synced, " + b.failed + " failed, " + b.review + " for review" },
+              h("div", { class: "wb-bar wb-bar--ok", style: "height:" + pct(b.succeeded) }),
+              h("div", { class: "wb-bar wb-bar--review", style: "height:" + pct(b.review) }),
+              h("div", { class: "wb-bar wb-bar--bad", style: "height:" + pct(b.failed) }));
+          })),
+          h("div", { class: "wb-chart-x", "aria-hidden": "true" }, d.chart.map(function (b, i) { return h("span", {}, i % 2 ? "" : b.day.slice(8)); })),
+          h("div", { class: "wb-legend" },
+            h("span", {}, h("i", { style: "background:var(--chart-1)" }), "Synced"),
+            h("span", {}, h("i", { style: "background:var(--chart-3)" }), "For review"),
+            h("span", {}, h("i", { style: "background:var(--chart-4)" }), "Failed"))),
+        h("section", { class: "wb-panel", "aria-labelledby": "nt-h" },
+          h("h2", { class: "wb-h2", id: "nt-h" }, "Not tracked yet"),
+          h("ul", { class: "wb-list" }, d.unavailable.map(function (u) {
+            return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, u.label), h("div", { class: "wb-cell-sub" }, u.reason)));
+          })))),
+      h("div", { class: "wb-section wb-grid wb-grid--2" },
+        h("section", { class: "wb-panel" },
+          h("div", { class: "wb-head", style: "margin-bottom:16px" }, h("h2", { class: "wb-h2", style: "margin:0" }, "Waiting for review"),
+            h("button", { class: "wb-linkbtn", type: "button", onclick: function () { nav("prospects"); } }, "Open the queue")),
+          reviewList(d.queues.review, false),
+          d.queues.conflicts.length ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Field conflicts"), conflictList(d.queues.conflicts, false)) : null),
+        h("section", { class: "wb-panel" },
+          h("div", { class: "wb-head", style: "margin-bottom:16px" }, h("h2", { class: "wb-h2", style: "margin:0" }, "Needs attention"),
+            h("button", { class: "wb-linkbtn", type: "button", onclick: function () { nav("workflows"); } }, "Workflow centre")),
+          d.queues.attention.length ? h("ul", { class: "wb-list" }, d.queues.attention.map(function (p) {
+            return h("li", {}, h("div", {}, subjectCell(p), p.error ? h("div", { class: "wb-cell-sub" }, p.error) : null), status(p.state));
+          })) : empty("All syncs healthy", "Failed or stopped syncs appear here with a retry button."))),
+      h("section", { class: "wb-section" },
+        h("h2", { class: "wb-h2" }, "Latest prospects"),
+        d.queues.recent.length ? prospectTable(d.queues.recent, false) : empty("No prospects yet", "Tick ready_to_sync on a row in the intake sheet, or approve a row in OpenGTM.")));
+  };
+  function chartTitle(chart) {
+    var ok = 0, bad = 0;
+    chart.forEach(function (b) { ok += b.succeeded; bad += b.failed; });
+    if (!ok && !bad) return "No syncs in the last 14 days";
+    if (!bad) return ok + " syncs in 14 days, none failed";
+    return Math.round(ok / (ok + bad) * 100) + "% of syncs succeeded in the last 14 days";
+  }
+  function chartLabel(chart) {
+    return "Daily sync outcomes for the last 14 days. " + chart.filter(function (b) { return b.succeeded + b.failed + b.review; })
+      .map(function (b) { return b.day + ": " + b.succeeded + " synced, " + b.review + " for review, " + b.failed + " failed"; }).join("; ");
+  }
+
+  function prospectTable(items, withActions) {
+    return table([
+      { label: "Company", cell: subjectCell },
+      { label: "Status", cell: function (p) { return [status(p.state), p.error ? h("div", { class: "wb-cell-sub" }, p.error) : null]; } },
+      { label: "Received", cell: function (p) { return when(p.receivedAt); } },
+      { label: "Twenty", cell: function (p) { return p.companyUrl ? extLink(p.companyUrl, "Open") : h("span", { class: "wb-meta" }, "—"); } },
+      withActions ? { label: "Action", cell: function (p) {
+        return p.canRelease ? btn("Retry", function () {
+          act("event.release", p.key, {}, { confirm: { title: "Retry this sync?", body: "This clears the failed attempts so the next run tries again. Fix the cause first, or it will fail again.", label: "Retry" } });
+        }) : h("span", { class: "wb-meta" }, "—");
+      } } : null,
+    ].filter(Boolean), items, { caption: "Prospects" });
+  }
+
+  VIEWS.prospects = function (d) {
+    var p = ui.params;
+    var states = [["", "All"], ["needs_review", "Needs review"], ["attention", "Needs attention"], ["succeeded", "Synced"], ["running", "Running"]];
+    var attention = (d.counts.failed || 0) + (d.counts.dead_letter || 0) + (d.counts.retrying || 0) + (d.counts.unknown || 0);
+    var count = function (k) { return k === "" ? null : k === "attention" ? attention : d.counts[k] || 0; };
+    var search = h("input", { id: "q", type: "search", value: p.search || "", placeholder: "Company or domain" });
+    var source = h("select", { id: "src" },
+      [["", "All sources"], ["google_sheets", "Sheets intake"], ["opengtm", "OpenGTM"]].map(function (o) { return h("option", { value: o[0], selected: (p.source || "") === o[0] || null }, o[1]); }));
+    var apply = function (extra) { load(Object.assign({}, p, { search: search.value, source: source.value, offset: 0 }, extra || {})); };
+    search.addEventListener("keydown", function (e) { if (e.key === "Enter") apply(); });
+    source.addEventListener("change", function () { apply(); });
+    return h("div", {},
+      head("Daily review", "Prospecting queue", "Everything that came in from the intake sheet and OpenGTM, with what happened to it."),
+      h("div", { class: "wb-filters", role: "search" },
+        h("div", { class: "wb-pills", role: "group", "aria-label": "Filter by status" }, states.map(function (s) {
+          var c = count(s[0]);
+          return h("button", { class: "pt-tag pt-tag--filter", type: "button", "aria-pressed": (p.state || "") === s[0] ? "true" : "false", onclick: function () { apply({ state: s[0] }); } },
+            s[1], c === null ? null : h("span", { class: "count" }, " " + c));
+        })),
+        h("label", { class: "pt-field", for: "q" }, "Search", search),
+        h("label", { class: "pt-field", for: "src" }, "Source", source)),
+      d.items.length ? prospectTable(d.items, true) : empty("Nothing matches", "Try another status or clear the search."),
+      pager(d),
+      h("div", { class: "wb-section wb-grid wb-grid--2" },
+        h("section", { class: "wb-panel" }, h("h2", { class: "wb-h2" }, "Records waiting for review (" + d.review.length + ")"), reviewList(d.review, true),
+          h("p", { class: "wb-note" }, "Fix the row at its source (sheet or OpenGTM) so it syncs, then mark it resolved. Dismiss records you do not want in Twenty.")),
+        h("section", { class: "wb-panel" }, h("h2", { class: "wb-h2" }, "Field conflicts (" + d.conflicts.length + ")"), conflictList(d.conflicts, true))));
+  };
+  function pager(d) {
+    if (d.total <= d.limit) return h("p", { class: "wb-note" }, d.total + (d.total === 1 ? " record" : " records"));
+    var to = Math.min(d.offset + d.limit, d.total);
+    return h("div", { class: "wb-pager" },
+      h("span", {}, "Showing " + (d.offset + 1) + "–" + to + " of " + d.total),
+      h("div", { class: "wb-actions" },
+        btn("Previous", d.offset > 0 ? function () { load(Object.assign({}, ui.params, { offset: Math.max(0, d.offset - d.limit) })); } : null),
+        btn("Next", to < d.total ? function () { load(Object.assign({}, ui.params, { offset: d.offset + d.limit })); } : null)));
+  }
+
+  VIEWS.accounts = function (d) {
+    var p = ui.params;
+    var search = h("input", { id: "q", type: "search", value: p.search || "", placeholder: "Name or website" });
+    search.addEventListener("keydown", function (e) { if (e.key === "Enter") load({ search: search.value }); });
+    var list = d.items.length ? table([
+      { label: "Company", cell: function (c) { return [h("div", { class: "wb-cell-main" }, c.name || "(no name)"), h("div", { class: "wb-cell-sub" }, c.domain)]; } },
+      { label: "Industry", cell: function (c) { return c.industry || h("span", { class: "wb-meta" }, "—"); } },
+      { label: "Employees", num: true, cell: function (c) { return c.employees === null ? "—" : fmtNum(c.employees); } },
+      { label: "Last sync", cell: function (c) { return c.lastSyncAt ? [when(c.lastSyncAt), h("div", { class: "wb-cell-sub" }, SOURCES[c.lastSyncSource] || c.lastSyncSource)] : h("span", { class: "wb-meta" }, "Not synced by Prodtus"); } },
+      { label: "Conflicts", num: true, cell: function (c) { return c.openConflicts ? status("open", String(c.openConflicts)) : "0"; } },
+    ], d.items, { caption: "Accounts", onRow: function (c) { loadDetail(c.id); }, selected: function (c) { return c.id === ui.selected; } })
+      : empty("No accounts found", p.search ? "Nothing in Twenty matches that search." : "Twenty has no companies yet.");
+    return h("div", {},
+      head("Twenty CRM", "Accounts", "Companies in Twenty with where their data came from. Select one to see its contacts, provenance and history."),
+      h("div", { class: "wb-filters", role: "search" }, h("label", { class: "pt-field", for: "q" }, "Search", search),
+        btn("Search", function () { load({ search: search.value }); })),
+      h("div", { class: "wb-split" },
+        h("div", {}, list,
+          h("div", { class: "wb-pager" }, h("span", {}, fmtNum(d.total) + " companies in Twenty"),
+            h("div", { class: "wb-actions" },
+              p.cursor ? btn("First page", function () { load({ search: p.search }); }) : null,
+              d.nextCursor ? btn("Next page", function () { load({ search: p.search, cursor: d.nextCursor }); }) : null))),
+        accountDetail()));
+  };
+  function accountDetail() {
+    if (!ui.selected) return h("aside", { class: "wb-panel" }, empty("Pick a company", "Its contacts, field provenance, conflicts and sync history show here."));
+    var d = model.detail;
+    if (model.detailLoading || !d || (d.company && d.company.id !== ui.selected && d.found)) return h("aside", { class: "wb-panel" }, loading());
+    if (d.ok === false) return h("aside", {}, errorBox(d.message));
+    if (!d.found) return h("aside", { class: "wb-panel" }, empty("Not found", d.message));
+    var c = d.company;
+    return h("aside", { class: "wb-panel", "aria-labelledby": "acc-h" },
+      h("p", { class: "wb-overline" }, "Account"),
+      h("h2", { class: "wb-h2", id: "acc-h" }, c.name || c.domain),
+      h("div", { class: "wb-actions", style: "margin-bottom:20px" },
+        safeUrl(c.url) ? h("a", { class: "pt-btn pt-btn--secondary wb-btn-sm", href: c.url, target: "_blank", rel: "noopener noreferrer" }, "Open in Twenty", h("span", { class: "sr-only" }, " (opens in a new tab)")) : null),
+      h("dl", { class: "wb-dl" },
+        h("dt", {}, "Website"), h("dd", {}, c.domain || "—"),
+        h("dt", {}, "Industry"), h("dd", {}, c.industry || "—"),
+        h("dt", {}, "Employees"), h("dd", {}, c.employees === null ? "—" : fmtNum(c.employees)),
+        h("dt", {}, "ICP score"), h("dd", {}, d.icp ? icpLine(d.icp) : "Not scored yet"),
+        h("dt", {}, "Source"), h("dd", {}, c.source ? (SOURCES[c.source] || c.source) + (c.sourceRef ? " · " + c.sourceRef : "") : "Entered in Twenty"),
+        h("dt", {}, "Last enriched"), h("dd", {}, c.lastEnrichedAt ? when(c.lastEnrichedAt) : "—")),
+      d.icp && d.icp.reasons && d.icp.reasons.length ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Why this score"),
+        h("ul", { class: "wb-list" }, d.icp.reasons.map(function (r) {
+          return h("li", {}, h("span", {}, r.label || r.rule), h("span", { class: "wb-cell-main" }, (r.points > 0 ? "+" : "") + r.points));
+        }))) : null,
+      h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Contacts (" + d.people.length + ")"),
+        d.people.length ? h("ul", { class: "wb-list" }, d.people.map(function (p) {
+          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, p.name || p.email), h("div", { class: "wb-cell-sub" }, [p.title, p.email].filter(Boolean).join(" · "))), extLink(p.url, "Open"));
+        })) : h("p", { class: "wb-meta" }, "No contacts linked.")),
+      d.signals && d.signals.length ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Latest signals"),
+        h("ul", { class: "wb-list" }, d.signals.slice(0, 5).map(function (s) {
+          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, s.title), h("div", { class: "wb-cell-sub" }, s.category + " · ", when(s.observedAt))), s.url ? extLink(s.url, "Source") : null);
+        }))) : null,
+      h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Where the data came from"),
+        d.provenance.length ? h("ul", { class: "wb-list" }, d.provenance.slice(0, 12).map(function (r) {
+          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, r.field), h("div", { class: "wb-cell-sub" }, (SOURCES[r.source] || r.source) + " · " + (r.sourceRef || ""))), when(r.writtenAt));
+        })) : h("p", { class: "wb-meta" }, "No fields written by Prodtus syncs.")),
+      d.conflicts.length ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Conflicts"), conflictList(d.conflicts, true)) : null,
+      h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Linked source records"),
+        d.sources.length ? h("ul", { class: "wb-list" }, d.sources.map(function (s) {
+          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, SOURCES[s.system] || s.system), h("div", { class: "wb-mono" }, s.id)), h("span", { class: "wb-meta" }, "matched by " + s.matchRule));
+        })) : h("p", { class: "wb-meta" }, "None.")));
+  }
+  function icpLine(icp) {
+    if (icp.disqualified) return h("span", {}, status("failed", "Disqualified"), " · rules " + icp.ruleVersion);
+    return h("span", {}, h("strong", {}, String(icp.score)), " / 100 · " + icp.band + " · rules " + icp.ruleVersion);
+  }
+
+  VIEWS.signals = function (d) {
+    var p = ui.params;
+    var cats = Object.keys(d.counts || {});
+    var body;
+    if (!d.available) body = empty("Signals are not set up yet", d.message);
+    else if (!d.items.length) body = empty("No signals in this period", "Signals come from OpenGTM signal columns on approved rows (hiring, funding, launches). Widen the period or check the OpenGTM sync.");
+    else body = table([
+      { label: "Signal", cell: function (s) { return [h("div", { class: "wb-cell-main" }, s.title), h("div", { class: "wb-cell-sub" }, s.category)]; } },
+      { label: "Company", cell: function (s) { return [h("div", {}, s.company || "—"), h("div", { class: "wb-cell-sub" }, s.domain)]; } },
+      { label: "Seen", cell: function (s) { return when(s.observedAt); } },
+      { label: "Confidence", num: true, cell: function (s) { return s.confidence === null ? "—" : Math.round(s.confidence * 100) + "%"; } },
+      { label: "Source", cell: function (s) { return s.url ? extLink(s.url, "Evidence") : h("span", { class: "wb-meta" }, SOURCES[s.source] || s.source); } },
+    ], d.items, { caption: "Signals" });
+    return h("div", {},
+      head("Buying signals", "Signals", "Evidence that an account may be ready to talk, each with its source and confidence."),
+      d.available ? h("div", { class: "wb-filters" },
+        h("div", { class: "wb-pills", role: "group", "aria-label": "Filter by category" },
+          [""].concat(cats).map(function (c) {
+            return h("button", { class: "pt-tag pt-tag--filter", type: "button", "aria-pressed": (p.category || "") === c ? "true" : "false", onclick: function () { load(Object.assign({}, p, { category: c, offset: 0 })); } },
+              c || "All", c ? h("span", { class: "count" }, " " + d.counts[c]) : null);
+          })),
+        h("div", { class: "wb-pills", role: "group", "aria-label": "Period" }, [[7, "7 days"], [30, "30 days"], [90, "90 days"]].map(function (o) {
+          return h("button", { class: "pt-tag pt-tag--filter", type: "button", "aria-pressed": (p.days || 30) === o[0] ? "true" : "false", onclick: function () { load(Object.assign({}, p, { days: o[0], offset: 0 })); } }, o[1]);
+        }))) : null,
+      body, d.available ? pager(d) : null);
+  };
+
+  VIEWS.workflows = function (d) {
+    var hl = d.health;
+    var healthPill = function (name, x) { return h("div", { class: "wb-kpi" }, h("div", { class: "wb-kpi__label" }, name), status(x.ok ? "ok" : x.message === "Not configured" ? "off" : "down"), h("div", { class: "wb-kpi__note" }, x.message)); };
+    var key = ui.params.workflow || "";
+    return h("div", {},
+      head("Operations", "Workflow centre", "What runs, when it last ran, and what needs a retry. Only the workflows listed here can be started from the workbench."),
+      h("div", { class: "wb-grid wb-grid--3" }, healthPill("Twenty CRM", hl.twenty), healthPill("Prodtus State sheet", hl.sheets), healthPill("OpenGTM", hl.opengtm)),
+      h("section", { class: "wb-section" }, h("h2", { class: "wb-h2" }, "Workflows"),
+        h("div", { class: "wb-grid wb-grid--2" }, d.catalogue.map(function (w) {
+          return h("div", { class: "wb-panel" },
+            h("div", { class: "wb-head", style: "margin-bottom:8px" }, h("h3", { class: "wb-h3", style: "margin:0" }, w.name), w.last ? status(w.last.status === "succeeded" ? "ok" : w.last.status === "failed" ? "failed" : w.last.status, w.last.status === "succeeded" ? "Last run OK" : w.last.status === "failed" ? "Last run failed" : null) : status("off", "No runs yet")),
+            h("p", { class: "wb-meta", style: "margin:0 0 12px" }, w.description),
+            h("dl", { class: "wb-dl" },
+              h("dt", {}, "Runs"), h("dd", {}, w.trigger),
+              h("dt", {}, "Last run"), h("dd", {}, w.last ? when(w.last.startedAt) : "—", w.last && w.last.trigger ? " · " + w.last.trigger : ""),
+              h("dt", {}, "Last 7 days"), h("dd", {}, w.succeeded7d + " succeeded, " + w.failed7d + " failed")),
+            w.last && w.last.error ? h("p", { class: "wb-note" }, w.last.error) : null,
+            w.runnable ? h("div", { class: "wb-actions", style: "margin-top:16px" }, btn("Run now", function () {
+              act("workflow.run", w.key, {}, { confirm: { title: "Run " + w.name + " now?", body: "It processes up to 40 records and is safe to repeat: records already synced are skipped.", label: "Run now" } });
+            })) : null);
+        }))),
+      h("section", { class: "wb-section" }, h("h2", { class: "wb-h2" }, "Needs a retry"),
+        d.attention.length ? prospectTable(d.attention, true) : empty("Nothing to retry", "Failed and stopped syncs appear here.")),
+      h("section", { class: "wb-section" },
+        h("div", { class: "wb-head", style: "margin-bottom:12px" }, h("h2", { class: "wb-h2", style: "margin:0" }, "Recent runs"),
+          h("label", { class: "pt-field", for: "wf", style: "min-width:240px" }, "Workflow",
+            (function () {
+              var s = h("select", { id: "wf" }, [h("option", { value: "" }, "All workflows")].concat(d.catalogue.map(function (w) { return h("option", { value: w.key, selected: key === w.key || null }, w.name); })));
+              s.addEventListener("change", function () { load({ workflow: s.value }); });
+              return s;
+            })())),
+        d.runs.length ? table([
+          { label: "Workflow", cell: function (r) { var w = d.catalogue.filter(function (x) { return x.key === r.workflow; })[0]; return w ? w.name : r.workflow; } },
+          { label: "Status", cell: function (r) { return [status(r.status === "succeeded" ? "ok" : r.status, r.status === "succeeded" ? "Succeeded" : r.status === "failed" ? "Failed" : null), r.error ? h("div", { class: "wb-cell-sub" }, r.error) : null]; } },
+          { label: "Started", cell: function (r) { return when(r.startedAt); } },
+          { label: "Trigger", cell: function (r) { return r.trigger || "—"; } },
+          { label: "Duration", num: true, cell: function (r) { return r.durationMs ? (r.durationMs / 1000).toFixed(1) + " s" : "—"; } },
+          { label: "n8n run", cell: function (r) { return r.execution ? h("span", { class: "wb-mono" }, "#" + r.execution) : "—"; } },
+        ], d.runs, { caption: "Recent runs" }) : empty("No runs yet", "Runs appear after the first scheduled or manual run.")));
+  };
+
+  // ── boot ──
+  function start() {
+    root = document.getElementById("root");
+    render();
+    if (!window.appsmith) return;
+    appsmith.onModelChange(function (m) { onModel(m); });
+    appsmith.onReady(function () {
+      onModel(appsmith.model);
+      if (page() === "accounts" && model.query && model.query.id) loadDetail(model.query.id);
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();

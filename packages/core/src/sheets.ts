@@ -137,7 +137,22 @@ export class SheetsClient {
 
   /** Reads all data rows as objects keyed by header; `_row` is the 1-based sheet row number. */
   async readRows(spreadsheetId: string, tab: string): Promise<Row[]> {
-    const values = await this.readValues(spreadsheetId, tab);
+    return this.toRows(spreadsheetId, tab, await this.readValues(spreadsheetId, tab));
+  }
+
+  /** Several tabs in one values.batchGet call (one read against the per-minute quota). */
+  async readTabs<T extends string>(spreadsheetId: string, tabs: readonly T[]): Promise<Record<T, Row[]>> {
+    const qs = tabs.map((t) => `ranges=${SheetsClient.range(t)}`).join("&");
+    const j = await this.call("GET", `/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchGet?majorDimension=ROWS&${qs}`);
+    const ranges = (j.valueRanges ?? []) as Array<{ values?: string[][] }>;
+    const out = {} as Record<T, Row[]>;
+    tabs.forEach((t, i) => {
+      out[t] = this.toRows(spreadsheetId, t, ranges[i]?.values ?? []);
+    });
+    return out;
+  }
+
+  private toRows(spreadsheetId: string, tab: string, values: string[][]): Row[] {
     const header = (values[0] ?? []).map((x) => String(x).trim());
     this.headerCache.set(`${spreadsheetId}/${tab}`, header);
     const rows: Row[] = [];

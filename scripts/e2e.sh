@@ -23,5 +23,6 @@ echo "--- Twenty outage: stopping twenty-server"
 $DOCKER compose stop twenty-server >/dev/null
 harness outage | grep -v '^CTX' || status=1
 $DOCKER compose start twenty-server >/dev/null
+for i in $(seq 1 60); do $DOCKER compose exec -T twenty-server curl -sf http://localhost:3000/healthz >/dev/null 2>&1 && break; sleep 3; done
 echo "--- twenty-server restarted"
 exit $status

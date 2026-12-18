@@ -9,7 +9,7 @@
  * Re-delivery of a key whose owner already finished is answered from the owner's receipt.
  */
 
-export type ReceiptStatus = "processing" | "succeeded" | "failed" | "needs_manual_review" | "duplicate" | "rejected" | "dead_letter";
+export type ReceiptStatus = "processing" | "succeeded" | "failed" | "needs_manual_review" | "duplicate" | "rejected" | "dead_letter" | "released";
 
 export type ReceiptRow = {
   rowNumber: number;
@@ -25,8 +25,11 @@ export type ClaimDecision =
   | { kind: "duplicate"; owner: ReceiptRow }
   | { kind: "lost_receipt" };
 
-/** Receipts whose processing ended in a state that may be retried by a new delivery. */
-const RETRYABLE: ReadonlySet<string> = new Set(["failed"]);
+/**
+ * Receipts whose processing ended in a state that may be retried by a new delivery. "released"
+ * is a failed or dead-lettered attempt an operator cleared for retry from the workbench.
+ */
+const RETRYABLE: ReadonlySet<string> = new Set(["failed", "released"]);
 /** A "processing" owner older than this is treated as crashed and may be taken over. */
 export const STALE_PROCESSING_MS = 15 * 60 * 1000;
 

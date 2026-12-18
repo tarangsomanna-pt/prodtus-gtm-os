@@ -1,0 +1,72 @@
+import { randomUUID } from "node:crypto";
+import { OPENGTM_WORKFLOW_KEY, syncOpenGtm } from "./opengtm";
+import { RECONCILE_WORKFLOW_KEY, reconcileIntakeSheet } from "./reconcile";
+import { depsFrom, intakeSheetsFrom, openGtmFrom, type RuntimeEnv } from "./runtime";
+
+/**
+ * Whole-workflow runs shared by the scheduled n8n workflows and the workbench's "Run now".
+ * Each records one workflow_runs row and returns a summary safe to show to operators.
+ */
+
+type RunCtx = { executionId?: string; trigger?: string; correlationId?: string; maxRows?: number };
+
+async function recordRun(env: RuntimeEnv, key: string, started: Date, failed: number, ctx: RunCtx, entityRef = "", error = "") {
+  const finished = new Date();
+  await depsFrom(env).store.append("workflow_runs", {
+    run_id: randomUUID(), workflow_key: key, workflow_version: "1.0.0", trigger_source: ctx.trigger ?? "schedule",
+    entity_ref: entityRef, status: failed || error ? "failed" : "succeeded", started_at: started.toISOString(), finished_at: finished.toISOString(),
+    duration_ms: finished.getTime() - started.getTime(), correlation_id: ctx.correlationId ?? "", n8n_execution_id: ctx.executionId ?? "",
+    error_summary: error || (failed ? `${failed} record(s) failed; see event_receipts` : ""),
+  });
+}
+
+export async function runReconcile(env: RuntimeEnv, ctx: RunCtx = {}): Promise<Record<string, unknown>> {
+  const deps = depsFrom(env);
+  const sheets = intakeSheetsFrom(env);
+  if (!sheets.length) return { note: "No intake sheets configured in PRODTUS_INTAKE_SHEETS", processed: 0, failed: 0 };
+  const started = new Date();
+  const out: Array<Record<string, unknown>> = [];
+  let failed = 0;
+  let processed = 0;
+  for (const ref of sheets) {
+    const results = await reconcileIntakeSheet(deps, ref, { executionId: ctx.executionId, maxRows: ctx.maxRows ?? 40 });
+    const count = (action: string) => results.filter((r) => r.action === action).length;
+    failed += results.filter((r) => r.status === "failed").length;
+    processed += count("processed");
+    out.push({
+      sheet: ref.sheetName, processed: count("processed"), skipped_synced: count("skipped_synced"), repaired_or_duplicate: count("duplicate"),
+      dead_letter: count("dead_letter"), invalid: count("invalid"),
+      results: results.map((r) => ({ row: r.row, action: r.action, status: r.status || null })),
+    });
+  }
+  await recordRun(env, RECONCILE_WORKFLOW_KEY, started, failed, ctx);
+  return { processed, failed, sheets: out };
+}
+
+export async function runOpenGtmSync(env: RuntimeEnv, ctx: RunCtx = {}): Promise<Record<string, unknown>> {
+  const { client, workbooks } = openGtmFrom(env);
+  if (!workbooks.length) return { note: "No workbooks configured in OPENGTM_SYNC_WORKBOOKS", processed: 0, failed: 0 };
+  const deps = depsFrom(env);
+  const started = new Date();
+  const entity = workbooks.map((w) => w.workbookId).join(",");
+  let results;
+  try {
+    results = await syncOpenGtm(deps, client, workbooks, { executionId: ctx.executionId, maxRows: ctx.maxRows ?? 40 });
+  } catch (e) {
+    // OpenGTM unreachable or login refused: the run is visible as failed, then rethrown for n8n.
+    await recordRun(env, OPENGTM_WORKFLOW_KEY, started, 0, ctx, entity, (e as Error).message.slice(0, 300));
+    throw e;
+  }
+  const failed = results.filter((r) => r.status === "failed").length;
+  await recordRun(env, OPENGTM_WORKFLOW_KEY, started, failed, ctx, entity);
+  const count = (action: string) => results.filter((r) => r.action === action).length;
+  return {
+    processed: count("processed"), already_synced: count("already_synced"), not_approved: count("skipped_not_approved"),
+    duplicate: count("duplicate"), dead_letter: count("dead_letter"), failed,
+    results: results.map((r) => ({ workbook: r.workbookId, row: r.rowId, action: r.action, status: r.status || null })),
+  };
+}
+
+export function openGtmConfigured(env: RuntimeEnv): boolean {
+  return Boolean(env.OPENGTM_URL && env.OPENGTM_USERNAME && env.OPENGTM_PASSWORD && env.OPENGTM_SYNC_WORKBOOKS);
+}
