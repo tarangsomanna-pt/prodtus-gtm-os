@@ -5,7 +5,7 @@ import type { SheetsClient, Row } from "./sheets";
  * Only n8n's service account writes here. Column lists are the contract; scripts/setup-sheets.mjs
  * creates tabs and header rows from this file, and readers map by header name.
  */
-export const STATE_SCHEMA_VERSION = "1";
+export const STATE_SCHEMA_VERSION = "2";
 
 export const STATE_TABS = {
   event_receipts: [
@@ -28,6 +28,9 @@ export const STATE_TABS = {
   conflicts: [
     "conflict_id", "created_at", "entity_type", "canonical_record_id", "field", "current_value",
     "proposed_value", "proposed_source", "status", "correlation_id",
+  ],
+  field_provenance: [
+    "entity_type", "canonical_record_id", "field", "source_system", "source_ref", "observed_at", "written_at", "correlation_id",
   ],
   audit_log: ["ts", "actor", "action", "entity_type", "entity_ref", "outcome", "correlation_id", "details"],
   config: ["key", "value", "description"],

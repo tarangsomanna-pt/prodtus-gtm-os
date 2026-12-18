@@ -84,6 +84,51 @@ export function verifyRequest(input: {
   return { ok: true, envelope: env, correlationId };
 }
 
+/**
+ * A source-neutral unit of work: one intake row or one OpenGTM workbook row, ready to be claimed
+ * and synced into Twenty. Both sources share the claim, matching, field policy and audit logic.
+ */
+export type Enrichment = {
+  industry?: string;
+  employees?: number;
+  linkedinUrl?: string;
+  description?: string;
+  emailStatus?: string;
+};
+
+export type SyncRecord = {
+  sourceSystem: "google_sheets" | "opengtm";
+  sourceObjectType: "intake_row" | "workbook_row";
+  sourceRecordId: string;
+  /** Human-readable reference for logs and review, e.g. "Prospect Intake#<uuid>". */
+  sourceRef: string;
+  eventId: string;
+  eventType: string;
+  idempotencyKey: string;
+  contentHash: string;
+  data: EnvelopeV1["data"];
+  enrichment?: Enrichment;
+  actor?: string;
+  /** Present for Sheets intake: where to write the outcome back. */
+  sheet?: { spreadsheetId: string; sheetName: string };
+};
+
+export function recordFromEnvelope(env: EnvelopeV1): SyncRecord {
+  return {
+    sourceSystem: "google_sheets",
+    sourceObjectType: "intake_row",
+    sourceRecordId: env.source.record_id,
+    sourceRef: `${env.source.sheet_name}#${env.source.record_id}`,
+    eventId: env.event_id,
+    eventType: env.event_type,
+    idempotencyKey: env.idempotency_key,
+    contentHash: env.content_hash,
+    data: env.data,
+    actor: env.actor?.email,
+    sheet: { spreadsheetId: env.source.spreadsheet_id, sheetName: env.source.sheet_name },
+  };
+}
+
 export type ClaimResult =
   | { kind: "owner"; receiptRow: number; claimToken: string; reply: HttpReply }
   | { kind: "duplicate"; receiptRow: number; reply: HttpReply };
@@ -99,22 +144,22 @@ function receiptFromRow(r: Record<string, string>): ReceiptRow {
   };
 }
 
-/** Step 2: store the receipt before any side effect, then decide who owns the idempotency key. */
-export async function claimEvent(
+/** Store the receipt before any side effect, then decide who owns the idempotency key. */
+export async function claimRecord(
   store: StateStore,
-  envelope: EnvelopeV1,
+  rec: SyncRecord,
   ctx: { correlationId: string; executionId?: string; now?: Date },
 ): Promise<ClaimResult> {
   const now = ctx.now ?? new Date();
   const claimToken = randomUUID();
   const receiptRow = await store.append("event_receipts", {
-    event_id: envelope.event_id,
-    idempotency_key: envelope.idempotency_key,
+    event_id: rec.eventId,
+    idempotency_key: rec.idempotencyKey,
     claim_token: claimToken,
-    event_type: envelope.event_type,
-    source_system: envelope.source.system,
-    source_ref: `${envelope.source.sheet_name}#${envelope.source.record_id}`,
-    content_hash: envelope.content_hash,
+    event_type: rec.eventType,
+    source_system: rec.sourceSystem,
+    source_ref: rec.sourceRef,
+    content_hash: rec.contentHash,
     received_at: now.toISOString(),
     status: "processing",
     attempts: 1,
@@ -122,9 +167,10 @@ export async function claimEvent(
     n8n_execution_id: ctx.executionId ?? "",
   });
 
-  const rows = (await store.find("event_receipts", "idempotency_key", envelope.idempotency_key)).map(receiptFromRow);
-  // Sheets reads are consistent after the append returns, but guard anyway.
-  if (!rows.some((r) => r.claim_token === claimToken)) rows.push({ rowNumber: receiptRow, idempotency_key: envelope.idempotency_key, claim_token: claimToken, status: "processing", received_at: now.toISOString() });
+  const rows = (await store.find("event_receipts", "idempotency_key", rec.idempotencyKey)).map(receiptFromRow);
+  if (!rows.some((r) => r.claim_token === claimToken)) {
+    rows.push({ rowNumber: receiptRow, idempotency_key: rec.idempotencyKey, claim_token: claimToken, status: "processing", received_at: now.toISOString() });
+  }
   const decision = decideClaim(rows, claimToken, now);
 
   if (decision.kind === "owner") {
@@ -132,7 +178,7 @@ export async function claimEvent(
       kind: "owner",
       receiptRow,
       claimToken,
-      reply: { status: 202, body: { status: "accepted", event_id: envelope.event_id, correlation_id: ctx.correlationId } },
+      reply: { status: 202, body: { status: "accepted", event_id: rec.eventId, correlation_id: ctx.correlationId } },
     };
   }
   await store.update("event_receipts", receiptRow, { status: "duplicate", finished_at: now.toISOString() });
@@ -142,14 +188,13 @@ export async function claimEvent(
     receiptRow,
     reply: {
       status: 200,
-      body: {
-        status: "duplicate",
-        event_id: envelope.event_id,
-        correlation_id: ctx.correlationId,
-        original_status: owner?.status ?? "unknown",
-      },
+      body: { status: "duplicate", event_id: rec.eventId, correlation_id: ctx.correlationId, original_status: owner?.status ?? "unknown" },
     },
   };
+}
+
+export function claimEvent(store: StateStore, envelope: EnvelopeV1, ctx: { correlationId: string; executionId?: string; now?: Date }) {
+  return claimRecord(store, recordFromEnvelope(envelope), ctx);
 }
 
 export type IntakeOutcome = {
@@ -171,19 +216,58 @@ export type ProcessDeps = {
   twentyPublicUrl: string;
   /** Optional: write the outcome back onto the operator's intake row. */
   intakeSheets?: SheetsClient;
+  /** True once scripts/setup-twenty.mjs has created the Prodtus custom fields in Twenty. */
+  twentyCustomFields?: boolean;
   actor?: string;
 };
 
+type Normalised = ReturnType<typeof normaliseIntake>;
+
+async function findIdentity(deps: ProcessDeps, rec: SyncRecord, objectType: "company" | "person") {
+  return (await deps.store.find("identity_map", "source_record_id", rec.sourceRecordId)).find(
+    (r) => r.source_system === rec.sourceSystem && r.canonical_object_type === objectType,
+  );
+}
+
+/** Twenty fields an enrichment can fill (standard ones always; custom ones once created). */
+function companyEnrichmentFields(deps: ProcessDeps, rec: SyncRecord, nowIso: string): Record<string, string | undefined> {
+  const e = rec.enrichment ?? {};
+  const out: Record<string, string | undefined> = {
+    employees: e.employees !== undefined ? String(e.employees) : undefined,
+    linkedinUrl: e.linkedinUrl,
+  };
+  if (deps.twentyCustomFields) {
+    out.industry = e.industry;
+    out.prodtusDescription = e.description;
+    out.prodtusSource = rec.sourceSystem;
+    out.prodtusSourceRef = rec.sourceRef;
+    if (rec.sourceSystem === "opengtm") out.prodtusLastEnrichedAt = nowIso;
+  }
+  return out;
+}
+
+/** Converts flat policy values into Twenty's field shapes. */
+function toTwentyCompanyPatch(flat: Record<string, string>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(flat)) {
+    if (k === "employees") out.employees = Number(v);
+    else if (k === "linkedinUrl") out.linkedinLink = { primaryLinkUrl: v };
+    else out[k] = v;
+  }
+  return out;
+}
+
+const ALWAYS_UPDATE = new Set(["prodtusSource", "prodtusSourceRef", "prodtusLastEnrichedAt"]);
+
 async function resolveCompany(
   deps: ProcessDeps,
-  envelope: EnvelopeV1,
-  n: ReturnType<typeof normaliseIntake>,
+  rec: SyncRecord,
+  n: Normalised,
+  nowIso: string,
 ): Promise<{ company?: TwentyCompany; created: boolean; matchRule: string; candidates: TwentyCompany[] }> {
-  const recordId = envelope.source.record_id;
-  // 1. Identity map: this intake row was synced before.
-  const mapped = (await deps.store.find("identity_map", "source_record_id", recordId)).find(
-    (r) => r.source_system === "google_sheets" && r.canonical_object_type === "company",
-  );
+  const enrichment = Object.fromEntries(Object.entries(companyEnrichmentFields(deps, rec, nowIso)).filter(([, v]) => v !== undefined && v !== "")) as Record<string, string>;
+  // 1. Identity map: this source record was synced before.
+  const mapped = await findIdentity(deps, rec, "company");
   if (mapped?.canonical_record_id) {
     const c = await deps.twenty.getCompany(mapped.canonical_record_id);
     if (c && !c.deletedAt) return { company: c, created: false, matchRule: "identity_map", candidates: [] };
@@ -193,21 +277,41 @@ async function resolveCompany(
   if (matches.length === 1) return { company: matches[0], created: false, matchRule: "domain", candidates: [] };
   if (matches.length > 1) return { created: false, matchRule: "domain_ambiguous", candidates: matches };
   // 3. Create. Name falls back to the domain; it is never used for matching.
-  const company = await deps.twenty.createCompany({ name: n.companyName ?? n.domain!, domain: n.domain! });
+  const company = await deps.twenty.createCompany({ name: n.companyName ?? n.domain!, domain: n.domain!, extra: toTwentyCompanyPatch(enrichment) });
   return { company, created: true, matchRule: "created", candidates: [] };
+}
+
+function currentCompanyValues(c: TwentyCompany): Record<string, unknown> {
+  return {
+    name: c.name,
+    employees: c.employees === null || c.employees === undefined ? "" : String(c.employees),
+    linkedinUrl: (c.linkedinLink as { primaryLinkUrl?: string } | undefined)?.primaryLinkUrl ?? "",
+    industry: c.industry ?? "",
+    prodtusDescription: c.prodtusDescription ?? "",
+    prodtusSource: c.prodtusSource ?? "",
+    prodtusSourceRef: c.prodtusSourceRef ?? "",
+    prodtusLastEnrichedAt: c.prodtusLastEnrichedAt ?? "",
+  };
 }
 
 async function resolvePerson(
   deps: ProcessDeps,
-  n: ReturnType<typeof normaliseIntake>,
+  rec: SyncRecord,
+  n: Normalised,
   companyId: string,
 ): Promise<{ person?: TwentyPerson; created: boolean; candidates: TwentyPerson[]; conflicts: Conflict[] }> {
   if (!n.email) return { created: false, candidates: [], conflicts: [] };
   const matches = await deps.twenty.findPeopleByEmail(n.email);
   const { firstName, lastName } = splitName(n.contactName);
+  const custom: Record<string, unknown> = {};
+  if (deps.twentyCustomFields) {
+    custom.prodtusSource = rec.sourceSystem;
+    custom.prodtusSourceRef = rec.sourceRef;
+    if (rec.enrichment?.emailStatus) custom.prodtusEmailStatus = rec.enrichment.emailStatus;
+  }
   if (matches.length > 1) return { created: false, candidates: matches, conflicts: [] };
   if (matches.length === 0) {
-    const person = await deps.twenty.createPerson({ firstName, lastName, email: n.email, jobTitle: n.title, companyId });
+    const person = await deps.twenty.createPerson({ firstName, lastName, email: n.email, jobTitle: n.title, companyId, extra: custom });
     return { person, created: true, candidates: [], conflicts: [] };
   }
   const p = matches[0]!;
@@ -215,7 +319,7 @@ async function resolvePerson(
     { firstName: p.name?.firstName, lastName: p.name?.lastName, jobTitle: p.jobTitle, companyId: p.companyId ?? "" },
     { firstName, lastName, jobTitle: n.title, companyId },
     PERSON_POLICY,
-    "google_sheets",
+    rec.sourceSystem,
   );
   const body: Record<string, unknown> = {};
   if (patch.firstName || patch.lastName) {
@@ -223,23 +327,22 @@ async function resolvePerson(
   }
   if (patch.jobTitle) body.jobTitle = patch.jobTitle;
   if (patch.companyId) body.companyId = patch.companyId;
+  if (deps.twentyCustomFields && rec.enrichment?.emailStatus && !p.prodtusEmailStatus) body.prodtusEmailStatus = rec.enrichment.emailStatus;
   const person = Object.keys(body).length ? await deps.twenty.updatePerson(p.id, body) : p;
   return { person, created: false, candidates: [], conflicts };
 }
 
-async function upsertIdentity(deps: ProcessDeps, recordId: string, objectType: "company" | "person", canonicalId: string, rule: string, now: string) {
-  const existing = (await deps.store.find("identity_map", "source_record_id", recordId)).find(
-    (r) => r.source_system === "google_sheets" && r.canonical_object_type === objectType,
-  );
+async function upsertIdentity(deps: ProcessDeps, rec: SyncRecord, objectType: "company" | "person", canonicalId: string, rule: string, now: string) {
+  const existing = await findIdentity(deps, rec, objectType);
   if (existing) {
     const patch: Record<string, unknown> = { last_seen_at: now };
     if (existing.canonical_record_id !== canonicalId) Object.assign(patch, { canonical_record_id: canonicalId, match_rule: rule });
     await deps.store.update("identity_map", Number(existing._row), patch);
   } else {
     await deps.store.append("identity_map", {
-      source_system: "google_sheets",
-      source_object_type: "intake_row",
-      source_record_id: recordId,
+      source_system: rec.sourceSystem,
+      source_object_type: rec.sourceObjectType,
+      source_record_id: rec.sourceRecordId,
       canonical_object_type: objectType,
       canonical_record_id: canonicalId,
       match_rule: rule,
@@ -249,65 +352,78 @@ async function upsertIdentity(deps: ProcessDeps, recordId: string, objectType: "
   }
 }
 
-/** Step 3: match and write to Twenty, record provenance and the outcome. Only the claim owner calls this. */
-export async function processEvent(
+type TaggedConflict = Conflict & { entity: "company" | "person"; recordId: string };
+
+/** Match and write to Twenty, record provenance and the outcome. Only the claim owner calls this. */
+export async function processRecord(
   deps: ProcessDeps,
-  envelope: EnvelopeV1,
+  rec: SyncRecord,
   claim: { receiptRow: number },
-  ctx: { correlationId: string; executionId?: string; now?: () => Date },
+  ctx: { correlationId: string; executionId?: string; now?: () => Date; workflowKey?: string },
 ): Promise<IntakeOutcome> {
   const clock = ctx.now ?? (() => new Date());
   const started = clock();
-  const n = normaliseIntake(envelope.data);
-  const sourceRef = `${envelope.source.sheet_name}#${envelope.source.record_id}`;
+  const n = normaliseIntake(rec.data);
   let result: IntakeOutcome;
+  const review = (reason: string, entity: string, details: string, candidates: string[], at: string) =>
+    deps.store.append("review_queue", {
+      review_id: randomUUID(), created_at: at, reason, entity_type: entity, source_ref: rec.sourceRef,
+      details, candidate_ids: candidates.join(","), status: "open", correlation_id: ctx.correlationId,
+    });
 
   try {
     if (n.problems.length) {
-      await deps.store.append("review_queue", {
-        review_id: randomUUID(), created_at: started.toISOString(), reason: n.problems.join(","), entity_type: "intake_row",
-        source_ref: sourceRef, details: "", candidate_ids: "", status: "open", correlation_id: ctx.correlationId,
-      });
+      await review(n.problems.join(","), rec.sourceObjectType, "", [], started.toISOString());
       result = { status: "needs_manual_review", outcome: "validation_failed", conflicts: [], message: `Needs review: ${n.problems.join(", ")}` };
     } else {
-      const c = await resolveCompany(deps, envelope, n);
+      const nowIso = clock().toISOString();
+      const c = await resolveCompany(deps, rec, n, nowIso);
       if (!c.company) {
-        await deps.store.append("review_queue", {
-          review_id: randomUUID(), created_at: started.toISOString(), reason: "duplicate_company_candidates", entity_type: "company",
-          source_ref: sourceRef, details: `domain=${n.domain}`, candidate_ids: c.candidates.map((x) => x.id).join(","), status: "open", correlation_id: ctx.correlationId,
-        });
+        await review("duplicate_company_candidates", "company", `domain=${n.domain}`, c.candidates.map((x) => x.id), nowIso);
         result = { status: "needs_manual_review", outcome: "duplicate_candidates", conflicts: [], message: `${c.candidates.length} companies in Twenty share ${n.domain}` };
       } else {
-        const conflicts: Array<Conflict & { entity: "company" | "person"; recordId: string }> = [];
+        const conflicts: TaggedConflict[] = [];
+        const filled: string[] = [];
         if (!c.created) {
-          const m = mergeFields({ name: c.company.name }, { name: n.companyName }, COMPANY_POLICY, "google_sheets");
-          conflicts.push(...m.conflicts.map((x) => ({ ...x, entity: "company" as const, recordId: c.company!.id })));
-          if (m.patch.name) await deps.twenty.updateCompany(c.company.id, { name: m.patch.name });
+          const incoming = { name: n.companyName, ...companyEnrichmentFields(deps, rec, nowIso) };
+          const current = currentCompanyValues(c.company);
+          const m = mergeFields(current, incoming, COMPANY_POLICY, rec.sourceSystem);
+          conflicts.push(...m.conflicts.filter((x) => !ALWAYS_UPDATE.has(x.field)).map((x) => ({ ...x, entity: "company" as const, recordId: c.company!.id })));
+          if (Object.keys(m.patch).length) {
+            await deps.twenty.updateCompany(c.company.id, toTwentyCompanyPatch(m.patch));
+            filled.push(...Object.keys(m.patch));
+          }
+        } else {
+          const created = companyEnrichmentFields(deps, rec, nowIso);
+          filled.push(...Object.keys(created).filter((k) => created[k]));
         }
-        const nowIso = clock().toISOString();
-        await upsertIdentity(deps, envelope.source.record_id, "company", c.company.id, c.matchRule, nowIso);
+        await upsertIdentity(deps, rec, "company", c.company.id, c.matchRule, nowIso);
+
+        for (const field of filled.filter((f) => !ALWAYS_UPDATE.has(f))) {
+          await deps.store.append("field_provenance", {
+            entity_type: "company", canonical_record_id: c.company.id, field, source_system: rec.sourceSystem,
+            source_ref: rec.sourceRef, observed_at: nowIso, written_at: nowIso, correlation_id: ctx.correlationId,
+          });
+        }
 
         let personId: string | undefined;
         let personNote = "";
-        const p = await resolvePerson(deps, n, c.company.id);
+        const p = await resolvePerson(deps, rec, n, c.company.id);
         if (p.person) {
-          conflicts.push(...p.conflicts.map((x) => ({ ...x, entity: "person" as const, recordId: p.person!.id })));
           personId = p.person.id;
-          await upsertIdentity(deps, envelope.source.record_id, "person", p.person.id, p.created ? "created" : "email", nowIso);
+          conflicts.push(...p.conflicts.map((x) => ({ ...x, entity: "person" as const, recordId: p.person!.id })));
+          await upsertIdentity(deps, rec, "person", p.person.id, p.created ? "created" : "email", nowIso);
           personNote = p.created ? " Contact created." : " Contact matched by email.";
         } else if (p.candidates.length) {
-          await deps.store.append("review_queue", {
-            review_id: randomUUID(), created_at: nowIso, reason: "duplicate_person_candidates", entity_type: "person",
-            source_ref: sourceRef, details: `email=${n.email}`, candidate_ids: p.candidates.map((x) => x.id).join(","), status: "open", correlation_id: ctx.correlationId,
-          });
+          await review("duplicate_person_candidates", "person", `email=${n.email}`, p.candidates.map((x) => x.id), nowIso);
           personNote = " Several contacts share that email: sent to review.";
         }
 
         for (const cf of conflicts) {
           await deps.store.append("conflicts", {
-            conflict_id: randomUUID(), created_at: nowIso, entity_type: cf.entity,
-            canonical_record_id: cf.recordId, field: cf.field, current_value: cf.current, proposed_value: cf.proposed,
-            proposed_source: cf.source, status: "open", correlation_id: ctx.correlationId,
+            conflict_id: randomUUID(), created_at: nowIso, entity_type: cf.entity, canonical_record_id: cf.recordId,
+            field: cf.field, current_value: cf.current, proposed_value: cf.proposed, proposed_source: cf.source,
+            status: "open", correlation_id: ctx.correlationId,
           });
         }
         const url = `${deps.twentyPublicUrl.replace(/\/$/, "")}/object/company/${c.company.id}`;
@@ -345,23 +461,32 @@ export async function processEvent(
     finished_at: finished.toISOString(),
   });
   await deps.store.append("workflow_runs", {
-    run_id: randomUUID(), workflow_key: WORKFLOW_KEY, workflow_version: WORKFLOW_VERSION,
-    trigger_source: envelope.event_type, entity_ref: sourceRef, status: result.status,
+    run_id: randomUUID(), workflow_key: ctx.workflowKey ?? WORKFLOW_KEY, workflow_version: WORKFLOW_VERSION,
+    trigger_source: rec.eventType, entity_ref: rec.sourceRef, status: result.status,
     started_at: started.toISOString(), finished_at: finished.toISOString(), duration_ms: finished.getTime() - started.getTime(),
     correlation_id: ctx.correlationId, n8n_execution_id: ctx.executionId ?? "", error_summary: result.status === "failed" ? result.message : "",
   });
   await deps.store.append("audit_log", {
-    ts: finished.toISOString(), actor: deps.actor ?? envelope.actor?.email ?? "gsheets_intake", action: "intake.process",
-    entity_type: "company", entity_ref: result.companyId ?? sourceRef, outcome: result.outcome, correlation_id: ctx.correlationId,
+    ts: finished.toISOString(), actor: deps.actor ?? rec.actor ?? rec.sourceSystem, action: `${rec.sourceSystem}.sync`,
+    entity_type: "company", entity_ref: result.companyId ?? rec.sourceRef, outcome: result.outcome, correlation_id: ctx.correlationId,
     details: result.personId ? `person=${result.personId}` : "",
   });
 
-  if (deps.intakeSheets) {
-    await writeBackToIntake(deps.intakeSheets, envelope, result, finished).catch(() => {
+  if (deps.intakeSheets && rec.sheet) {
+    await writeBackToIntake(deps.intakeSheets, rec, result, finished).catch(() => {
       // The State sheet already holds the outcome; a failed write-back is repaired by reconciliation.
     });
   }
   return result;
+}
+
+export function processEvent(
+  deps: ProcessDeps,
+  envelope: EnvelopeV1,
+  claim: { receiptRow: number },
+  ctx: { correlationId: string; executionId?: string; now?: () => Date },
+): Promise<IntakeOutcome> {
+  return processRecord(deps, recordFromEnvelope(envelope), claim, ctx);
 }
 
 const SYNC_STATUS: Record<IntakeOutcome["status"], string> = {
@@ -370,20 +495,20 @@ const SYNC_STATUS: Record<IntakeOutcome["status"], string> = {
   failed: "failed",
 };
 
-export async function writeBackToIntake(sheets: SheetsClient, envelope: EnvelopeV1, result: IntakeOutcome, at: Date): Promise<void> {
-  const rows = await sheets.readRows(envelope.source.spreadsheet_id, envelope.source.sheet_name);
-  const row = rows.find((r) => r.prodtus_record_id === envelope.source.record_id);
+export async function writeBackToIntake(sheets: SheetsClient, rec: SyncRecord, result: IntakeOutcome, at: Date): Promise<void> {
+  if (!rec.sheet) return;
+  const rows = await sheets.readRows(rec.sheet.spreadsheetId, rec.sheet.sheetName);
+  const row = rows.find((r) => r.prodtus_record_id === rec.sourceRecordId);
   if (!row) return;
   // Only record a success against the content that was actually synced.
-  const currentHash = contentHash(row);
-  const stale = currentHash !== envelope.content_hash;
-  await sheets.updateRow(envelope.source.spreadsheet_id, envelope.source.sheet_name, Number(row._row), {
+  const stale = contentHash(row) !== rec.contentHash;
+  await sheets.updateRow(rec.sheet.spreadsheetId, rec.sheet.sheetName, Number(row._row), {
     sync_status: stale ? "changed_since_sync" : SYNC_STATUS[result.status],
     sync_message: result.message,
     twenty_company_id: result.companyId ?? row.twenty_company_id ?? "",
     twenty_company_url: result.companyUrl ?? row.twenty_company_url ?? "",
-    last_event_id: envelope.event_id,
-    synced_hash: result.status === "succeeded" ? envelope.content_hash : row.synced_hash ?? "",
+    last_event_id: rec.eventId,
+    synced_hash: result.status === "succeeded" ? rec.contentHash : row.synced_hash ?? "",
     synced_at: at.toISOString(),
   });
 }

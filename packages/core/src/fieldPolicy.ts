@@ -29,7 +29,14 @@ export type FieldPolicy = Record<string, FieldRule>;
 
 export const COMPANY_POLICY: FieldPolicy = {
   name: { fillIfEmpty: true, overwriteMinRank: null },
-  domain: { fillIfEmpty: true, overwriteMinRank: null },
+  employees: { fillIfEmpty: true, overwriteMinRank: null },
+  linkedinUrl: { fillIfEmpty: true, overwriteMinRank: null },
+  industry: { fillIfEmpty: true, overwriteMinRank: null },
+  prodtusDescription: { fillIfEmpty: true, overwriteMinRank: null },
+  // Prodtus-owned provenance pointers: always reflect the latest sync.
+  prodtusSource: { fillIfEmpty: true, overwriteMinRank: 0 },
+  prodtusSourceRef: { fillIfEmpty: true, overwriteMinRank: 0 },
+  prodtusLastEnrichedAt: { fillIfEmpty: true, overwriteMinRank: 0 },
 };
 
 export const PERSON_POLICY: FieldPolicy = {

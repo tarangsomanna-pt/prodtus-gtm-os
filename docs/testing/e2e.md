@@ -14,3 +14,19 @@ timestamp, tampered body, unknown sheet are rejected with no receipt; missing do
 review; existing company matched with its name kept and a conflict recorded; reconciliation
 processes a missed row once and a second run does nothing; with Twenty stopped, the event is
 accepted, the receipt ends `failed` (no false success) and the run is visible.
+
+## OpenGTM → Twenty sync
+
+Needs a local OpenGTM v4.1.0 reachable from the `prodtus` network (for example
+`docker network connect --alias opengtm prodtus <opengtm-nginx-container>`), `INGEST_API_ENABLED=1`
+on OpenGTM, the OPENGTM_* settings in `.env`, and the Twenty custom fields
+(`node scripts/setup-twenty.mjs`).
+
+```bash
+./scripts/e2e-opengtm.sh
+```
+
+It ingests three synthetic rows (approved, unapproved, and one for a company seeded in Twenty with
+a hand-set industry), runs the sync twice through the keyed webhook and checks Twenty and the
+State sheet: one company per domain, contact linked, unapproved row absent, empty field filled,
+hand-set values kept with a conflict recorded, provenance and run rows written, second run a no-op.

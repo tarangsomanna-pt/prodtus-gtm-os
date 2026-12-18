@@ -15,6 +15,7 @@ const IDS = {
   gsheets_intake_v1: "PrdtsIntakeV1a01",
   gsheets_reconcile_v1: "PrdtsReconcV1a01",
   global_error_handler_v1: "PrdtsErrorV1a001",
+  opengtm_prospect_sync_v1: "PrdtsOgtmSyncV1a",
 };
 
 const settings = (extra = {}) => ({
@@ -226,7 +227,93 @@ const errorHandler = {
   pinData: {},
 };
 
-for (const wf of [intake, reconcile, errorHandler]) {
+const ifTrue = (id, name, field, position) => ({
+  id,
+  name,
+  type: "n8n-nodes-base.if",
+  typeVersion: 2.2,
+  position,
+  parameters: {
+    conditions: {
+      options: { caseSensitive: true, leftValue: "", typeValidation: "strict", version: 2 },
+      conditions: [{ id: `${id}-c`, leftValue: `={{ $json.${field} }}`, rightValue: true, operator: { type: "boolean", operation: "true", singleValue: true } }],
+      combinator: "and",
+    },
+    options: {},
+  },
+});
+
+const opengtmSync = {
+  id: IDS.opengtm_prospect_sync_v1,
+  name: "opengtm_prospect_sync_v1",
+  active: false,
+  nodes: [
+    {
+      id: "a1b2c3d4-0004-4000-8000-000000000001",
+      name: "Every 10 minutes",
+      type: "n8n-nodes-base.scheduleTrigger",
+      typeVersion: 1.2,
+      position: [0, 0],
+      parameters: { rule: { interval: [{ field: "minutes", minutesInterval: 10 }] } },
+    },
+    {
+      id: "a1b2c3d4-0004-4000-8000-000000000002",
+      name: "Run now (manual)",
+      type: "n8n-nodes-base.manualTrigger",
+      typeVersion: 1,
+      position: [0, 200],
+      parameters: {},
+    },
+    codeNode("a1b2c3d4-0004-4000-8000-000000000003", "Sync approved OpenGTM rows", "opengtm-sync.js", [280, 100]),
+    {
+      id: "a1b2c3d4-0004-4000-8000-000000000004",
+      name: "Sync now (webhook)",
+      type: "n8n-nodes-base.webhook",
+      typeVersion: 2.3,
+      position: [0, 400],
+      webhookId: "6a0f8a52-3d0b-4c39-9c1e-0d7a1b2c3e03",
+      parameters: { httpMethod: "POST", path: "prodtus/opengtm-sync-v1/run", responseMode: "responseNode", options: {} },
+    },
+    codeNode("a1b2c3d4-0004-4000-8000-000000000005", "Check action key", "check-action-key.js", [260, 400]),
+    ifTrue("a1b2c3d4-0004-4000-8000-000000000006", "Authorised?", "authorised", [520, 400]),
+    codeNode("a1b2c3d4-0004-4000-8000-000000000007", "Sync approved OpenGTM rows (on request)", "opengtm-sync.js", [780, 300]),
+    {
+      id: "a1b2c3d4-0004-4000-8000-000000000008",
+      name: "Reply with summary",
+      type: "n8n-nodes-base.respondToWebhook",
+      typeVersion: 1.5,
+      position: [1040, 300],
+      parameters: { respondWith: "allIncomingItems", options: { responseCode: 200 } },
+    },
+    {
+      id: "a1b2c3d4-0004-4000-8000-000000000009",
+      name: "Reply 401",
+      type: "n8n-nodes-base.respondToWebhook",
+      typeVersion: 1.5,
+      position: [780, 500],
+      parameters: { respondWith: "json", responseBody: '={{ JSON.stringify({ status: "rejected", reason: "bad_action_key" }) }}', options: { responseCode: 401 } },
+    },
+  ],
+  connections: {
+    "Every 10 minutes": { main: [[{ node: "Sync approved OpenGTM rows", type: "main", index: 0 }]] },
+    "Run now (manual)": { main: [[{ node: "Sync approved OpenGTM rows", type: "main", index: 0 }]] },
+    "Sync now (webhook)": { main: [[{ node: "Check action key", type: "main", index: 0 }]] },
+    "Check action key": { main: [[{ node: "Authorised?", type: "main", index: 0 }]] },
+    "Authorised?": {
+      main: [
+        [{ node: "Sync approved OpenGTM rows (on request)", type: "main", index: 0 }],
+        [{ node: "Reply 401", type: "main", index: 0 }],
+      ],
+    },
+    "Sync approved OpenGTM rows (on request)": { main: [[{ node: "Reply with summary", type: "main", index: 0 }]] },
+  },
+  settings: settings(),
+  meta: { prodtus: { workflow_key: "opengtm_prospect_sync_v1", version: "1.0.0" } },
+  tags: [],
+  pinData: {},
+};
+
+for (const wf of [intake, reconcile, errorHandler, opengtmSync]) {
   const file = path.join(out, `${wf.name}.json`);
   writeFileSync(file, JSON.stringify(wf, null, 2) + "\n");
   console.log("wrote", path.relative(root, file));

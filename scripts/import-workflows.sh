@@ -7,7 +7,7 @@ node scripts/build-workflows.mjs
 $DOCKER compose exec -T n8n sh -c 'rm -rf /tmp/wf && mkdir -p /tmp/wf'
 for f in automation/n8n/workflows/*.json; do $DOCKER compose cp "$f" n8n:/tmp/wf/ >/dev/null; done
 $DOCKER compose exec -T n8n n8n import:workflow --separate --input=/tmp/wf 2>&1 | grep -v "license SDK"
-for id in PrdtsErrorV1a001 PrdtsIntakeV1a01 PrdtsReconcV1a01; do
+for id in PrdtsErrorV1a001 PrdtsIntakeV1a01 PrdtsReconcV1a01 PrdtsOgtmSyncV1a; do
   $DOCKER compose exec -T n8n n8n publish:workflow --id="$id" 2>&1 | grep -E "^Publishing" || true
 done
 $DOCKER compose restart n8n >/dev/null

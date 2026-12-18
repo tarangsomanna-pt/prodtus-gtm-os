@@ -10,7 +10,9 @@ This repository holds only Prodtus glue code and configuration. The upstream app
 ## Status
 - **Phases 1–2 done:** local stack, signed Sheets → Apps Script → n8n → Twenty intake, idempotency,
   reconciliation, error handling. See [acceptance results](docs/testing/acceptance.md).
-- **Next:** Phase 3 (OpenGTM → Twenty sync), Phase 4 (Appsmith workbench; needs the design system).
+- **Phase 3 done:** approved OpenGTM rows sync into Twenty with enrichment, provenance and conflict
+  logging, sharing the intake's matching and idempotency ([how it works](docs/integrations/opengtm-twenty.md)).
+- **Next:** Phase 4 (Appsmith workbench; needs the Prodtus design system).
 - Plan: [docs/plan/poc-plan.md](docs/plan/poc-plan.md).
 
 ## Layout

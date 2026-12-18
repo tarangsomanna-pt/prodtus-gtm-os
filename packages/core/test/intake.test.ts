@@ -257,7 +257,7 @@ describe("sheet setup", () => {
     const first = await setupSheets(sheets, { stateSpreadsheetId: "S", intakeSpreadsheetId: "I", intakeTab: "Prospect Intake" });
     expect(first.created).toHaveLength(Object.keys(STATE_TABS).length + 1);
     expect(typeof first.intakeSheetId).toBe("number");
-    expect(emu.rows("S", "config")[0]).toMatchObject({ key: "schema_version", value: "1" });
+    expect(emu.rows("S", "config")[0]).toMatchObject({ key: "schema_version", value: "2" });
     expect(emu.structural.some((r: any) => r.setDataValidation)).toBe(true);
     const second = await setupSheets(sheets, { stateSpreadsheetId: "S", intakeSpreadsheetId: "I", intakeTab: "Prospect Intake" });
     expect(second.created).toEqual([]);

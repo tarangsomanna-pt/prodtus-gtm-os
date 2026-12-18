@@ -3,6 +3,7 @@ import type { IntakeSheetRef } from "./reconcile";
 import { SheetsClient, type ServiceAccount } from "./sheets";
 import { StateStore } from "./state";
 import { TwentyClient } from "./twenty";
+import { OpenGtmClient, parseSyncWorkbooks, type SyncWorkbook } from "./opengtm";
 
 /**
  * Builds clients from environment variables. n8n Code nodes call this with `$env`.
@@ -49,6 +50,7 @@ export function depsFrom(env: RuntimeEnv): ProcessDeps & { intakeSheets: SheetsC
     twenty: new TwentyClient({ baseUrl: required(env, "TWENTY_API_URL"), apiKey: required(env, "TWENTY_API_KEY") }),
     twentyPublicUrl: env.TWENTY_PUBLIC_URL || required(env, "TWENTY_API_URL"),
     intakeSheets: sheets,
+    twentyCustomFields: /^(1|true|yes)$/i.test(env.TWENTY_CUSTOM_FIELDS_READY ?? ""),
   };
 }
 
@@ -73,4 +75,16 @@ export function lowerHeaders(h: Record<string, unknown> | undefined): Record<str
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(h ?? {})) out[k.toLowerCase()] = Array.isArray(v) ? String(v[0]) : String(v);
   return out;
+}
+
+export function openGtmFrom(env: RuntimeEnv): { client: OpenGtmClient; workbooks: SyncWorkbook[] } {
+  return {
+    client: new OpenGtmClient({
+      baseUrl: required(env, "OPENGTM_URL"),
+      username: required(env, "OPENGTM_USERNAME"),
+      password: required(env, "OPENGTM_PASSWORD"),
+      workspaceId: env.OPENGTM_WORKSPACE_ID || undefined,
+    }),
+    workbooks: parseSyncWorkbooks(env.OPENGTM_SYNC_WORKBOOKS),
+  };
 }
