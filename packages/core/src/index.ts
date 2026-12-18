@@ -21,3 +21,4 @@ export * from "./icpScoring";
 export * from "./providers";
 export * from "./outbound";
 export * from "./outboundActions";
+export * from "./backup";

@@ -17,7 +17,14 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
 };
 const rows = async (tab) => (await fetch(`${SHEETS}/_debug/rows?id=${STATE_ID}&tab=${tab}`)).json();
-const tw = async (path, init = {}) => (await fetch(`${TWENTY}${path}`, { ...init, headers: { authorization: `Bearer ${TWENTY_API_KEY}`, "content-type": "application/json" } })).json();
+// Twenty allows 100 requests a minute; back-to-back suites can hit it, so the harness waits and retries.
+const tw = async (path, init = {}) => {
+  for (let i = 0; ; i++) {
+    const r = await fetch(`${TWENTY}${path}`, { ...init, headers: { authorization: `Bearer ${TWENTY_API_KEY}`, "content-type": "application/json" } });
+    if (r.status !== 429 || i >= 5) return r.json();
+    await new Promise((ok) => setTimeout(ok, 15000));
+  }
+};
 const sent = async () => (await fetch(`${BREVO}/_debug/sent`)).json();
 const act = async (action, entity_ref, payload = {}, actor = "maya@example.com") =>
   (await fetch(`${N8N}/webhook/prodtus/workbench-v1/action`, {

@@ -162,7 +162,7 @@ Appsmith can't load an arbitrary CSS framework across the whole app. Plan once y
 | 4 Appsmith workbench | Prodtus theme, Overview, Prospecting queue, Accounts, Signals, Workflow Centre | L | Daily review + intake journey works without touching sheets by hand. **Done 2026-12-18** (ADR 0007) |
 | 5 ICP + signals | Scoring sub-workflow + fixtures, signal ingestion/dedupe, review actions | M | Fixtures pass; disqualifiers work. **Done 2026-12-18** (ADR 0008) |
 | 6 Outbound + approvals | Brief, approval state machine, one provider, suppression, event ingestion | L | No send without approval; suppression blocks. **Done 2026-12-18** (ADR 0009) |
-| 7 Hardening | Retry/dead-letter tests, backup/restore, runbooks, secret scan | M | Another engineer can deploy and recover |
+| 7 Hardening | Retry/dead-letter tests, backup/restore, runbooks, secret scan | M | Another engineer can deploy and recover. **Done 2026-12-18** (runbooks, backup/restore tested) |
 
 The first demo is the spec's acceptance anchor: a row in the intake sheet becomes one Twenty record, Appsmith shows the outcome and record link, and retry/reconcile do not duplicate it.
 

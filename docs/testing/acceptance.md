@@ -103,3 +103,16 @@ fake; unit tests 103; Outbound page checked in headless Chrome.
 | One send per approval | unit | ✅ three simultaneous sends → one email; unknown results wait for a person |
 | Grounded brief, AI facts marked | unit + browser | ✅ every fact has a source; enrichment values marked unverified; no generated facts |
 | Kill switch | unit | ✅ sending off → approvals work, sends refused |
+
+## Phase 7: Hardening and handover
+
+| Exit criterion / spec item | How | Result |
+|---|---|---|
+| Retry and dead-letter | unit (existing + new) | ✅ bounded retries on 429/5xx; no retry of unsafe writes; dead letter after 5 failures; operator release |
+| Rate limits and pagination | unit | ✅ 130 companies/people read in 60-record pages; 429s ridden out; persistent 429 fails visibly |
+| Backup / restore | live + unit | ✅ State sheet round trip with identical checksums; Twenty pg_dump restored with equal counts; corrupt / non-empty / newer-schema refused |
+| Secret scan | gitleaks | ✅ no leaks in history or exported app/workflows; CI job in place |
+| Auth review | doc | ✅ [security review](../security/review.md), with accepted weaknesses listed |
+| MCP | live | ✅ Twenty MCP answers on /mcp; read-only role created; key creation documented |
+| Runbooks | doc | ✅ deploy, backup/restore, troubleshooting, credential rotation, failed-event replay |
+| Known gaps | doc | ✅ [roadmap](../plan/roadmap.md) |

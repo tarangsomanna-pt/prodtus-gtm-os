@@ -18,6 +18,10 @@ This repository holds only Prodtus glue code and configuration. The upstream app
   and deduplicated buying signals from OpenGTM ([how it works](docs/integrations/icp-and-signals.md), ADR 0008).
 - **Phase 6 done:** grounded briefs, template drafts, approval state machine, Brevo connector,
   provider events and a do-not-contact list that blocks every send ([how it works](docs/integrations/outbound.md), ADR 0009).
+- **Phase 7 done:** backup/restore tested, retry/pagination/rate-limit tests, secret scan, read-only
+  MCP role, [deploy](docs/runbooks/deploy.md), [backup](docs/runbooks/backup-restore.md) and
+  [troubleshooting](docs/runbooks/troubleshooting.md) runbooks, [security review](docs/security/review.md),
+  [known gaps and roadmap](docs/plan/roadmap.md).
 - Decisions taken while the owner was away, and questions for them: [open questions](docs/plan/open-questions.md).
 - Plan: [docs/plan/poc-plan.md](docs/plan/poc-plan.md).
 

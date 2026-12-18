@@ -9,3 +9,4 @@ dist/
 coverage/
 .clasp.json
 .clasprc.json
+backups/

@@ -22,9 +22,13 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
 };
 const rows = async (tab) => (await fetch(`${SHEETS}/_debug/rows?id=${STATE_ID}&tab=${tab}`)).json();
+// Twenty allows 100 requests a minute; back-to-back suites can hit it, so the harness waits and retries.
 const tw = async (path, init = {}) => {
-  const r = await fetch(`${TWENTY}${path}`, { ...init, headers: { authorization: `Bearer ${TWENTY_API_KEY}`, "content-type": "application/json" } });
-  return r.json();
+  for (let i = 0; ; i++) {
+    const r = await fetch(`${TWENTY}${path}`, { ...init, headers: { authorization: `Bearer ${TWENTY_API_KEY}`, "content-type": "application/json" } });
+    if (r.status !== 429 || i >= 5) return r.json();
+    await new Promise((ok) => setTimeout(ok, 15000));
+  }
 };
 const companiesByDomain = async (d) =>
   ((await tw(`/rest/companies?limit=60&filter=${encodeURIComponent(`domainName.primaryLinkUrl[ilike]:"%${d}%"`)}`)).data.companies || []).filter(

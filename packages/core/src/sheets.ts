@@ -184,6 +184,19 @@ export class SheetsClient {
     return Number(m[1]);
   }
 
+  /** Appends many rows in one call (used by restore). Columns not in the header are refused. */
+  async appendRows(spreadsheetId: string, tab: string, objs: Array<Record<string, unknown>>): Promise<void> {
+    if (!objs.length) return;
+    const header = await this.header(spreadsheetId, tab);
+    const unknown = [...new Set(objs.flatMap((o) => Object.keys(o)))].filter((k) => !header.includes(k));
+    if (unknown.length) throw new Error(`Sheets: tab "${tab}" has no column(s) ${unknown.join(", ")}`);
+    await this.call(
+      "POST",
+      `/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${SheetsClient.range(tab, "A1")}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      { values: objs.map((o) => header.map((h) => toCell(o[h]))) },
+    );
+  }
+
   /** Updates the named columns of one row, leaving other cells untouched. */
   async updateRow(spreadsheetId: string, tab: string, rowNumber: number, patch: Record<string, unknown>): Promise<void> {
     const header = await this.header(spreadsheetId, tab);

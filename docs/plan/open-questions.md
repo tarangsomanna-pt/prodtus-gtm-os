@@ -19,6 +19,8 @@ choice would normally go to them, it was made here, recorded, and is reversible.
 | D11 | 6 | Sending is off by default (`OUTBOUND_SENDING_ENABLED`). | Spec: no default autonomous sending. | Yes. |
 | D12 | 6 | Drafts come from a template filled with brief facts, not from an LLM. | No model key configured; spec wants AI only where it clearly helps. | Yes: draft text is just a field. |
 | D13 | 6 | Unknown send results are never retried automatically; a person checks the provider log. | Brevo has no idempotency key; a retry could double-send. | No (safety rule). |
+| D14 | 7 | Assistants get read-only CRM access through Twenty's own MCP server, not a custom one. | Native, permission-aware, no extra service. | Yes. |
+| D15 | 7 | Deployment target in the runbook is one Docker VM behind Caddy, with only webhook paths public. | Simplest thing that is secure for a small team. | Yes. |
 
 ## Questions for you
 1. Who should have access to the workbench, and should anyone be read-only? (D2)
@@ -30,3 +32,5 @@ choice would normally go to them, it was made here, recorded, and is reversible.
 7. Should a second person always approve outbound messages? (D10)
 8. What one sentence should the draft template use to describe Prodtus (`OUTBOUND_PITCH`)?
 9. Do you need consent / lawful-basis fields on contacts (for example for UK/EU prospects) before any send?
+10. Where should this run (cloud VM provider and region), and who will hold the server and backup access?
+11. Is it acceptable that every workbench user is trusted to approve and send until an auth proxy is added? (security review #1)
