@@ -160,7 +160,7 @@ Appsmith can't load an arbitrary CSS framework across the whole app. Plan once y
 | 2 Backbone (vertical slice) | Apps Script relay (menu + ready flag, queue, retries, log), `gsheets_intake_v1`, `state_store_v1`, `global_error_handler_v1`, `gsheets_reconcile_v1`, HMAC test vectors | L | One row processed once; duplicate/retry/reconcile cause no duplicate Twenty record |
 | 3 CRM + prospect sync | Twenty custom fields script, safe upsert + field policy, `opengtm_prospect_sync_v1` (approved OpenGTM rows → Twenty), duplicate candidates | M | OpenGTM export lands in Twenty with provenance; re-import is safe. **Done 2026-12-18** (ADR 0006); ambiguous matches go to `review_queue` (the duplicate-candidate UI is Phase 4) |
 | 4 Appsmith workbench | Prodtus theme, Overview, Prospecting queue, Accounts, Signals, Workflow Centre | L | Daily review + intake journey works without touching sheets by hand. **Done 2026-12-18** (ADR 0007) |
-| 5 ICP + signals | Scoring sub-workflow + fixtures, signal ingestion/dedupe, review actions | M | Fixtures pass; disqualifiers work |
+| 5 ICP + signals | Scoring sub-workflow + fixtures, signal ingestion/dedupe, review actions | M | Fixtures pass; disqualifiers work. **Done 2026-12-18** (ADR 0008) |
 | 6 Outbound + approvals | Brief, approval state machine, one provider, suppression, event ingestion | L | No send without approval; suppression blocks |
 | 7 Hardening | Retry/dead-letter tests, backup/restore, runbooks, secret scan | M | Another engineer can deploy and recover |
 

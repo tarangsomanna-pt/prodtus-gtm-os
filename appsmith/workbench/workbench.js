@@ -103,6 +103,16 @@
     down: ["error", "x", "Down"],
     off: ["muted", "info", "Not configured"],
     processing: ["info", "clock", "Running"],
+    new: ["info", "info", "New"],
+    confirmed: ["success", "check", "Kept"],
+    possible_duplicate: ["warning", "alert", "Possible duplicate"],
+    band_A: ["success", "check", "A"],
+    band_B: ["success", "check", "B"],
+    band_C: ["warning", "info", "C"],
+    band_D: ["muted", "info", "D"],
+    band_insufficient_data: ["muted", "alert", "Not enough data"],
+    band_disqualified: ["error", "x", "Disqualified"],
+    band_suppressed: ["error", "x", "Do not contact"],
   };
   function status(key, label) {
     var s = STATES[key] || ["muted", "info", key || "—"];
@@ -404,6 +414,7 @@
       { label: "Company", cell: function (c) { return [h("div", { class: "wb-cell-main" }, c.name || "(no name)"), h("div", { class: "wb-cell-sub" }, c.domain)]; } },
       { label: "Industry", cell: function (c) { return c.industry || h("span", { class: "wb-meta" }, "—"); } },
       { label: "Employees", num: true, cell: function (c) { return c.employees === null ? "—" : fmtNum(c.employees); } },
+      { label: "ICP", cell: function (c) { return c.icpBand ? h("span", { class: "wb-nowrap" }, status("band_" + c.icpBand), /^[ABCD]$/.test(c.icpBand) && c.icpScore !== null ? h("span", { class: "wb-meta" }, " " + c.icpScore) : null) : h("span", { class: "wb-meta" }, "Not scored"); } },
       { label: "Last sync", cell: function (c) { return c.lastSyncAt ? [when(c.lastSyncAt), h("div", { class: "wb-cell-sub" }, SOURCES[c.lastSyncSource] || c.lastSyncSource)] : h("span", { class: "wb-meta" }, "Not synced by Prodtus"); } },
       { label: "Conflicts", num: true, cell: function (c) { return c.openConflicts ? status("open", String(c.openConflicts)) : "0"; } },
     ], d.items, { caption: "Accounts", onRow: function (c) { loadDetail(c.id); }, selected: function (c) { return c.id === ui.selected; } })
@@ -431,6 +442,7 @@
       h("p", { class: "wb-overline" }, "Account"),
       h("h2", { class: "wb-h2", id: "acc-h" }, c.name || c.domain),
       h("div", { class: "wb-actions", style: "margin-bottom:20px" },
+        btn("Rescore ICP", function () { act("icp.rescore", c.id, {}); }),
         safeUrl(c.url) ? h("a", { class: "pt-btn pt-btn--secondary wb-btn-sm", href: c.url, target: "_blank", rel: "noopener noreferrer" }, "Open in Twenty", h("span", { class: "sr-only" }, " (opens in a new tab)")) : null),
       h("dl", { class: "wb-dl" },
         h("dt", {}, "Website"), h("dd", {}, c.domain || "—"),
@@ -441,8 +453,10 @@
         h("dt", {}, "Last enriched"), h("dd", {}, c.lastEnrichedAt ? when(c.lastEnrichedAt) : "—")),
       d.icp && d.icp.reasons && d.icp.reasons.length ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Why this score"),
         h("ul", { class: "wb-list" }, d.icp.reasons.map(function (r) {
-          return h("li", {}, h("span", {}, r.label || r.rule), h("span", { class: "wb-cell-main" }, (r.points > 0 ? "+" : "") + r.points));
-        }))) : null,
+          var m = /^(.*) \(([\d.]+)\/(\d+)\)$/.exec(String(r));
+          return h("li", {}, h("span", {}, m ? m[1] : String(r)), m ? h("span", { class: "wb-cell-main wb-nowrap" }, m[2] + " / " + m[3]) : null);
+        })),
+        h("p", { class: "wb-meta" }, "Rules " + d.icp.ruleVersion + (d.icp.coverage !== null ? " · " + Math.round(d.icp.coverage * 100) + "% of the score has data" : "") + " · scored ", when(d.icp.scoredAt))) : null,
       h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Contacts (" + d.people.length + ")"),
         d.people.length ? h("ul", { class: "wb-list" }, d.people.map(function (p) {
           return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, p.name || p.email), h("div", { class: "wb-cell-sub" }, [p.title, p.email].filter(Boolean).join(" · "))), extLink(p.url, "Open"));
@@ -462,8 +476,7 @@
         })) : h("p", { class: "wb-meta" }, "None.")));
   }
   function icpLine(icp) {
-    if (icp.disqualified) return h("span", {}, status("failed", "Disqualified"), " · rules " + icp.ruleVersion);
-    return h("span", {}, h("strong", {}, String(icp.score)), " / 100 · " + icp.band + " · rules " + icp.ruleVersion);
+    return h("span", {}, status("band_" + icp.band), " ", h("strong", {}, String(icp.score)), " / 100");
   }
 
   VIEWS.signals = function (d) {
@@ -478,6 +491,12 @@
       { label: "Seen", cell: function (s) { return when(s.observedAt); } },
       { label: "Confidence", num: true, cell: function (s) { return s.confidence === null ? "—" : Math.round(s.confidence * 100) + "%"; } },
       { label: "Source", cell: function (s) { return s.url ? extLink(s.url, "Evidence") : h("span", { class: "wb-meta" }, SOURCES[s.source] || s.source); } },
+      { label: "Status", cell: function (s) {
+        if (s.status !== "possible_duplicate") return status(s.status);
+        return h("div", { class: "wb-actions" },
+          btn("Keep", function () { act("signal.review", s.id, { decision: "keep" }); }),
+          btn("Dismiss", function () { act("signal.review", s.id, { decision: "dismiss" }); }));
+      } },
     ], d.items, { caption: "Signals" });
     return h("div", {},
       head("Buying signals", "Signals", "Evidence that an account may be ready to talk, each with its source and confidence."),
@@ -489,7 +508,9 @@
           })),
         h("div", { class: "wb-pills", role: "group", "aria-label": "Period" }, [[7, "7 days"], [30, "30 days"], [90, "90 days"]].map(function (o) {
           return h("button", { class: "pt-tag pt-tag--filter", type: "button", "aria-pressed": (p.days || 30) === o[0] ? "true" : "false", onclick: function () { load(Object.assign({}, p, { days: o[0], offset: 0 })); } }, o[1]);
-        }))) : null,
+        })),
+        d.possibleDuplicates ? h("button", { class: "pt-tag pt-tag--filter", type: "button", "aria-pressed": p.status === "possible_duplicate" ? "true" : "false", onclick: function () { load(Object.assign({}, p, { status: p.status === "possible_duplicate" ? "" : "possible_duplicate", offset: 0 })); } },
+          "Possible duplicates", h("span", { class: "count" }, " " + d.possibleDuplicates)) : null) : null,
       body, d.available ? pager(d) : null);
   };
 
@@ -511,7 +532,7 @@
               h("dt", {}, "Last 7 days"), h("dd", {}, w.succeeded7d + " succeeded, " + w.failed7d + " failed")),
             w.last && w.last.error ? h("p", { class: "wb-note" }, w.last.error) : null,
             w.runnable ? h("div", { class: "wb-actions", style: "margin-top:16px" }, btn("Run now", function () {
-              act("workflow.run", w.key, {}, { confirm: { title: "Run " + w.name + " now?", body: "It processes up to 40 records and is safe to repeat: records already synced are skipped.", label: "Run now" } });
+              act("workflow.run", w.key, {}, { confirm: { title: "Run " + w.name + " now?", body: w.key === "icp_scoring_v1" ? "It scores every account against the current rules. Safe to repeat: unchanged scores are not rewritten." : "It processes up to 40 records and is safe to repeat: records already synced are skipped.", label: "Run now" } });
             })) : null);
         }))),
       h("section", { class: "wb-section" }, h("h2", { class: "wb-h2" }, "Needs a retry"),

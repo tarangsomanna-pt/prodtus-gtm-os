@@ -10,8 +10,14 @@ choice would normally go to them, it was made here, recorded, and is reversible.
 | D2 | 4 | Anyone with access to the Appsmith app can use every workbench action. | Appsmith CE has no per-page roles. | Needs Appsmith Business, or a role check in n8n per user. |
 | D3 | 4 | Operators can apply a proposed value from a conflict to Twenty, after a confirmation, only if the CRM value is unchanged. | Spec: never overwrite silently; an explicit human choice is the approval. | Yes: one action in the allowlist. |
 | D4 | 4 | "Contacts with verified email", "Pipeline", "Overdue next steps" show as "Not tracked yet". | No verification provider configured; opportunities come in Phase 6. | Fills in as later phases land. |
+| D5 | 5 | ICP targets in `icp-v1` are placeholders: B2B software and services, 20-500 staff, US/UK/India/Canada/Australia core, HubSpot/Salesforce-style GTM tools (ADR 0008). | No ICP definition in the spec or project files. | Yes: `ICP_RULES_JSON`, no deploy. |
+| D6 | 5 | Accounts with less than 60% of the score backed by data get "Not enough data" instead of a letter. | Spec: missing data is unknown, not zero. | Yes: `minCoverage` in the rules. |
+| D7 | 5 | Scoring overwrites its own Twenty fields (score, band, reasons). | They are computed outputs, not CRM data; marked "Do not edit". | Yes. |
+| D8 | 5 | Signals are deduplicated over 30 days; near matches (60% shared title words) go to review; only signals from the last 90 days count. | Spec asks for URL + entity + category + window dedupe with review for uncertain cases. | Yes: constants in `signals.ts`. |
 
 ## Questions for you
 1. Who should have access to the workbench, and should anyone be read-only? (D2)
 2. Should operators be allowed to apply conflict values to Twenty from the workbench, or only from Twenty itself? (D3)
 3. Which Appsmith URL will operators use (hostname for HTTPS)? Needed before real deployment.
+4. Who is the ideal customer? Please confirm or correct the D5 targets: industries, company size, countries, revenue range, tools they use, and any industries or countries you never sell to.
+5. Which job titles count as decision-makers for contact coverage? (Default: founder, CEO, chief, head of, VP, director, revenue, growth, sales, marketing.)

@@ -140,3 +140,4 @@ table.wb-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .wb-sample { font-size: 12px; color: var(--ink-muted); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.wb-nowrap { white-space: nowrap; }

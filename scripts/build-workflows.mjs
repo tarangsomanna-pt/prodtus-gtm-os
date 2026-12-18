@@ -17,6 +17,7 @@ const IDS = {
   global_error_handler_v1: "PrdtsErrorV1a001",
   opengtm_prospect_sync_v1: "PrdtsOgtmSyncV1a",
   workbench_api_v1: "PrdtsWorkbenchV1",
+  icp_scoring_v1: "PrdtsIcpScoreV1a",
 };
 
 const settings = (extra = {}) => ({
@@ -348,7 +349,26 @@ const workbench = {
   pinData: {},
 };
 
-for (const wf of [intake, reconcile, errorHandler, opengtmSync, workbench]) {
+const icpScoring = {
+  id: IDS.icp_scoring_v1,
+  name: "icp_scoring_v1",
+  active: false,
+  nodes: [
+    { id: "a1b2c3d4-0007-4000-8000-000000000001", name: "Every hour", type: "n8n-nodes-base.scheduleTrigger", typeVersion: 1.2, position: [0, 0], parameters: { rule: { interval: [{ field: "hours", hoursInterval: 1 }] } } },
+    { id: "a1b2c3d4-0007-4000-8000-000000000002", name: "Run now (manual)", type: "n8n-nodes-base.manualTrigger", typeVersion: 1, position: [0, 200], parameters: {} },
+    codeNode("a1b2c3d4-0007-4000-8000-000000000003", "Score accounts", "icp-scoring.js", [280, 100]),
+  ],
+  connections: {
+    "Every hour": { main: [[{ node: "Score accounts", type: "main", index: 0 }]] },
+    "Run now (manual)": { main: [[{ node: "Score accounts", type: "main", index: 0 }]] },
+  },
+  settings: settings(),
+  meta: { prodtus: { workflow_key: "icp_scoring_v1", version: "1.0.0" } },
+  tags: [],
+  pinData: {},
+};
+
+for (const wf of [intake, reconcile, errorHandler, opengtmSync, workbench, icpScoring]) {
   const file = path.join(out, `${wf.name}.json`);
   writeFileSync(file, JSON.stringify(wf, null, 2) + "\n");
   console.log("wrote", path.relative(root, file));

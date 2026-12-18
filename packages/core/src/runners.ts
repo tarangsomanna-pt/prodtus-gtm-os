@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { OPENGTM_WORKFLOW_KEY, syncOpenGtm } from "./opengtm";
 import { RECONCILE_WORKFLOW_KEY, reconcileIntakeSheet } from "./reconcile";
+import { ICP_WORKFLOW_KEY, scoreCompanies } from "./icpScoring";
+import { icpRulesFrom } from "./icp";
 import { depsFrom, intakeSheetsFrom, openGtmFrom, type RuntimeEnv } from "./runtime";
 
 /**
@@ -63,10 +65,36 @@ export async function runOpenGtmSync(env: RuntimeEnv, ctx: RunCtx = {}): Promise
   return {
     processed: count("processed"), already_synced: count("already_synced"), not_approved: count("skipped_not_approved"),
     duplicate: count("duplicate"), dead_letter: count("dead_letter"), failed,
+    signals_added: results.reduce((a, r) => a + (r.signalsAdded ?? 0), 0),
+    signals_possible_duplicates: results.reduce((a, r) => a + (r.signalsPossibleDuplicates ?? 0), 0),
     results: results.map((r) => ({ workbook: r.workbookId, row: r.rowId, action: r.action, status: r.status || null })),
   };
 }
 
 export function openGtmConfigured(env: RuntimeEnv): boolean {
   return Boolean(env.OPENGTM_URL && env.OPENGTM_USERNAME && env.OPENGTM_PASSWORD && env.OPENGTM_SYNC_WORKBOOKS);
+}
+
+/** Scores every account (or the given ones) with the configured rules. */
+export async function runIcpScoring(env: RuntimeEnv, ctx: RunCtx & { companyIds?: string[] } = {}): Promise<Record<string, unknown>> {
+  const deps = depsFrom(env);
+  const rules = icpRulesFrom(env.ICP_RULES_JSON);
+  const started = new Date();
+  let results;
+  try {
+    results = await scoreCompanies(deps, rules, { companyIds: ctx.companyIds, correlationId: ctx.correlationId, maxCompanies: ctx.maxRows ?? 500 });
+  } catch (e) {
+    await recordRun(env, ICP_WORKFLOW_KEY, started, 0, ctx, rules.version, (e as Error).message.slice(0, 300));
+    throw e;
+  }
+  const failed = results.filter((r) => r.action === "failed").length;
+  await recordRun(env, ICP_WORKFLOW_KEY, started, failed, ctx, rules.version);
+  const count = (a: string) => results.filter((r) => r.action === a).length;
+  const bands: Record<string, number> = {};
+  for (const r of results) if (r.band) bands[r.band] = (bands[r.band] ?? 0) + 1;
+  return {
+    rule_version: rules.version, scored: count("scored"), unchanged: count("unchanged"), crm_repaired: count("crm_repaired"),
+    skipped_no_domain: count("skipped_no_domain"), failed, bands,
+    results: results.filter((r) => r.action !== "unchanged").slice(0, 50).map((r) => ({ company: r.companyId, domain: r.domain, action: r.action, score: r.score ?? null, band: r.band ?? null, error: r.error ?? null })),
+  };
 }

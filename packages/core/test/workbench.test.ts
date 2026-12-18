@@ -73,7 +73,7 @@ describe("workbench views", () => {
     expect(kpi("accounts")).toMatchObject({ value: 1, available: true });
     expect(kpi("synced").value).toBe(1);
     expect(kpi("review").value).toBe(1);
-    expect(o.unavailable.map((u: any) => u.label)).toContain("ICP-qualified accounts");
+    expect(kpi("icp")).toMatchObject({ value: null, available: false, note: "No account scored yet" });
     expect(o.queues.recent[0].subject).toMatch(/Nameless|Acme/);
     expect(o.chart).toHaveLength(14);
     expect(o.chart.at(-1)).toMatchObject({ succeeded: 1, review: 1 });
@@ -114,7 +114,7 @@ describe("workbench views", () => {
   it("workflow centre lists the allowlisted catalogue and health", async () => {
     const w = world();
     const v: any = await workbenchView(w.deps, { view: "workflows" }, { now: NOW, openGtmConfigured: false });
-    expect(v.catalogue.map((c: any) => c.key)).toEqual(["gsheets_intake_v1", "gsheets_reconcile_v1", "opengtm_prospect_sync_v1", "global_error_handler_v1"]);
+    expect(v.catalogue.map((c: any) => c.key)).toEqual(["gsheets_intake_v1", "gsheets_reconcile_v1", "opengtm_prospect_sync_v1", "icp_scoring_v1", "global_error_handler_v1"]);
     expect(v.catalogue.find((c: any) => c.key === "opengtm_prospect_sync_v1").runnable).toBe(false);
     expect(v.health.twenty.ok).toBe(true);
   });

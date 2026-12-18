@@ -48,7 +48,10 @@ const ingest = await (
     headers: { authorization: `Bearer ${ingestTok}`, "content-type": "application/json" },
     body: JSON.stringify({
       rows: [
-        { company: `Helio Grid ${RUN}`, website: `https://${d.a}`, "Work Email": `ana@${d.a}`, "Full Name": "Ana Test", Title: "Head of Ops", Industry: "Energy", employees: "45", approved: "yes" },
+        { company: `Helio Grid ${RUN}`, website: `https://${d.a}`, "Work Email": `ana@${d.a}`, "Full Name": "Ana Test", Title: "Head of Ops", Industry: "Energy", employees: "45", approved: "yes",
+          Country: "United Kingdom", Technologies: "HubSpot, Slack", "Annual Revenue": "$8M", "Headcount Growth": "25%",
+          Funding: "Series A, $12M", funding_url: `https://news.example/${RUN}/series-a`, funding_date: new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10),
+          Hiring: "6 open sales roles" },
         { company: `Draft Co ${RUN}`, website: d.b, approved: "" },
         { company: `Prelisted ${RUN}`, website: d.c, Industry: "Software", employees: "300", approved: "TRUE" },
       ],
@@ -74,6 +77,12 @@ const [helio] = await companiesByDomain(d.a);
 check("approved row created one company with enrichment and source", Boolean(helio) && helio.employees === 45 && helio.industry === "Energy" && helio.prodtusSource === "opengtm",
   helio && JSON.stringify({ employees: helio.employees, industry: helio.industry, source: helio.prodtusSource, ref: helio.prodtusSourceRef }));
 const people = (await tw(`/rest/people?filter=${encodeURIComponent(`emails.primaryEmail[eq]:"ana@${d.a}"`)}`)).data.people || [];
+check("ICP inputs filled from OpenGTM columns", helio?.prodtusHqCountry === "United Kingdom" && helio?.prodtusTechnologies === "HubSpot, Slack" && helio?.prodtusAnnualRevenueUsd === 8000000 && helio?.prodtusHeadcountGrowthPct === 25,
+  JSON.stringify({ c: helio?.prodtusHqCountry, t: helio?.prodtusTechnologies, r: helio?.prodtusAnnualRevenueUsd, g: helio?.prodtusHeadcountGrowthPct }));
+const helioSignals = () => rows("signals").then((x) => x.filter((r) => r.company_id === helio?.id));
+const sig1 = await helioSignals();
+check("two signals stored with category, evidence URL and confidence", sig1.length === 2 && sig1.some((r) => r.category === "funding" && r.source_url === `https://news.example/${RUN}/series-a`) && sig1.some((r) => r.category === "hiring"),
+  sig1.map((r) => `${r.category}:${r.status}`).join(","));
 check("contact created and linked to the company", people.length === 1 && people[0].companyId === helio?.id);
 check("unapproved row did not reach Twenty", (await companiesByDomain(d.b)).length === 0);
 
@@ -93,6 +102,25 @@ const receiptsBefore = (await rows("event_receipts")).length;
 const second = await sync();
 check("second run processes nothing", second.body?.processed === 0 && second.body?.failed === 0, JSON.stringify(second.body && { processed: second.body.processed, already: second.body.already_synced }));
 check("second run adds no receipts", (await rows("event_receipts")).length === receiptsBefore);
+check("second run stores no duplicate signals", (await helioSignals()).length === 2 && second.body?.signals_added === 0);
+
+// 4. ICP scoring through the workbench's "Run now" (same code path as the hourly schedule).
+const runIcp = async () => {
+  const r = await fetch(`${N8N}/webhook/prodtus/workbench-v1/action`, {
+    method: "POST", headers: { "content-type": "application/json", "x-prodtus-action-key": PRODTUS_ACTION_KEY },
+    body: JSON.stringify({ request_id: crypto.randomUUID(), actor: "e2e@example.com", action: "workflow.run", entity_ref: "icp_scoring_v1", payload: {} }),
+  });
+  return r.json();
+};
+const icp1 = await runIcp();
+check("ICP scoring run finishes with no failures", icp1.ok === true && icp1.result?.failed === 0, JSON.stringify(icp1.result && { scored: icp1.result.scored, unchanged: icp1.result.unchanged, bands: icp1.result.bands }));
+const [helioScored] = await companiesByDomain(d.a);
+check("Twenty holds the score, band, rule version and reasons", typeof helioScored?.prodtusIcpScore === "number" && /^[ABCD]$/.test(helioScored?.prodtusIcpBand ?? "") && helioScored?.prodtusIcpRuleVersion === "icp-v1" && /Buying signals: Recent funding, hiring signals/.test(helioScored?.prodtusIcpReasons ?? ""),
+  `${helioScored?.prodtusIcpScore} ${helioScored?.prodtusIcpBand}`);
+const scoreRows = () => rows("icp_scores").then((x) => x.filter((r) => r.company_id === helio?.id));
+check("one icp_scores row with the input hash", (await scoreRows()).length === 1 && (await scoreRows())[0].input_hash.length === 32);
+const icp2 = await runIcp();
+check("second scoring run changes nothing for this account", icp2.ok === true && (await scoreRows()).length === 1 && !icp2.result?.results?.some((r) => r.company === helio?.id));
 check("still exactly one company per domain", (await companiesByDomain(d.a)).length === 1 && (await companiesByDomain(d.c)).length === 1);
 
 const failed = results.filter((ok) => !ok).length;

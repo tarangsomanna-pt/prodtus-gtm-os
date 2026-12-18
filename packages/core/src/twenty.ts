@@ -150,6 +150,34 @@ export class TwentyClient {
     return j.data.people ?? [];
   }
 
+  /** Every person, paged (60 per call), up to maxPages. Used to group contacts by company in one pass. */
+  async listAllPeople(maxPages = 50): Promise<TwentyPerson[]> {
+    const out: TwentyPerson[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < maxPages; i++) {
+      const q = new URLSearchParams({ limit: "60", order_by: "createdAt[AscNullsFirst]" });
+      if (cursor) q.set("starting_after", cursor);
+      const j = await this.call<{ data: { people: TwentyPerson[] }; pageInfo?: { hasNextPage?: boolean; endCursor?: string } }>("GET", `/rest/people?${q.toString()}`);
+      out.push(...(j.data.people ?? []));
+      if (!j.pageInfo?.hasNextPage || !j.pageInfo.endCursor) break;
+      cursor = j.pageInfo.endCursor;
+    }
+    return out;
+  }
+
+  /** Every company, paged, up to maxPages × 60. */
+  async listAllCompanies(maxPages = 20): Promise<TwentyCompany[]> {
+    const out: TwentyCompany[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < maxPages; i++) {
+      const page = await this.listCompanies({ limit: 60, cursor });
+      out.push(...page.companies);
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    return out;
+  }
+
   companyUrl(id: string): string {
     return `${this.base}/object/company/${id}`;
   }

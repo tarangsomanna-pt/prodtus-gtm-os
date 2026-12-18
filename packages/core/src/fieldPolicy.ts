@@ -33,6 +33,11 @@ export const COMPANY_POLICY: FieldPolicy = {
   linkedinUrl: { fillIfEmpty: true, overwriteMinRank: null },
   industry: { fillIfEmpty: true, overwriteMinRank: null },
   prodtusDescription: { fillIfEmpty: true, overwriteMinRank: null },
+  // Phase 5 ICP inputs from enrichment: filled when empty, a different value becomes a conflict.
+  prodtusHqCountry: { fillIfEmpty: true, overwriteMinRank: null },
+  prodtusTechnologies: { fillIfEmpty: true, overwriteMinRank: null },
+  prodtusAnnualRevenueUsd: { fillIfEmpty: true, overwriteMinRank: null },
+  prodtusHeadcountGrowthPct: { fillIfEmpty: true, overwriteMinRank: null },
   // Prodtus-owned provenance pointers: always reflect the latest sync.
   prodtusSource: { fillIfEmpty: true, overwriteMinRank: 0 },
   prodtusSourceRef: { fillIfEmpty: true, overwriteMinRank: 0 },

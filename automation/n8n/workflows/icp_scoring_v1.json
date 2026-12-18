@@ -1,0 +1,93 @@
+{
+  "id": "PrdtsIcpScoreV1a",
+  "name": "icp_scoring_v1",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a1b2c3d4-0007-4000-8000-000000000001",
+      "name": "Every hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0007-4000-8000-000000000002",
+      "name": "Run now (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a1b2c3d4-0007-4000-8000-000000000003",
+      "name": "Score accounts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// icp_scoring_v1: score every account against the versioned ICP rules (ICP_RULES_JSON or built-in v1),\n// append changed scores to the State sheet and write them to Twenty. Logic lives in @prodtus/core.\nconst core = require('@prodtus/core');\nreturn [{ json: await core.runIcpScoring($env, { executionId: $execution.id, trigger: 'schedule' }) }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Every hour": {
+      "main": [
+        [
+          {
+            "node": "Score accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (manual)": {
+      "main": [
+        [
+          {
+            "node": "Score accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "PrdtsErrorV1a001"
+  },
+  "meta": {
+    "prodtus": {
+      "workflow_key": "icp_scoring_v1",
+      "version": "1.0.0"
+    }
+  },
+  "tags": [],
+  "pinData": {}
+}

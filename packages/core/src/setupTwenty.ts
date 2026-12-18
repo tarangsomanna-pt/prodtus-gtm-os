@@ -1,13 +1,22 @@
 import { type Http, HttpError, fetchHttp, parseJson, withRetry } from "./http";
 
 /** Custom fields Prodtus adds to Twenty (Metadata API). Names are the API names used by intake.ts. */
-export const TWENTY_CUSTOM_FIELDS: Record<"company" | "person", Array<{ name: string; label: string; type: "TEXT" | "DATE_TIME"; description: string }>> = {
+export const TWENTY_CUSTOM_FIELDS: Record<"company" | "person", Array<{ name: string; label: string; type: "TEXT" | "DATE_TIME" | "NUMBER"; description: string }>> = {
   company: [
     { name: "industry", label: "Industry", type: "TEXT", description: "From enrichment (OpenGTM). Filled only when empty." },
     { name: "prodtusDescription", label: "Description (enrichment)", type: "TEXT", description: "Company description from enrichment." },
     { name: "prodtusSource", label: "Prodtus source", type: "TEXT", description: "System that last synced this record (google_sheets, opengtm)." },
     { name: "prodtusSourceRef", label: "Prodtus source ref", type: "TEXT", description: "Source record reference, e.g. workbook#row." },
     { name: "prodtusLastEnrichedAt", label: "Last enriched", type: "DATE_TIME", description: "When enrichment data was last synced." },
+    { name: "prodtusHqCountry", label: "HQ country", type: "TEXT", description: "Headquarters country from enrichment (ICP geography)." },
+    { name: "prodtusTechnologies", label: "Technologies", type: "TEXT", description: "Comma-separated tech stack from enrichment (ICP technology)." },
+    { name: "prodtusAnnualRevenueUsd", label: "Annual revenue (USD)", type: "NUMBER", description: "Estimated annual revenue from enrichment." },
+    { name: "prodtusHeadcountGrowthPct", label: "Headcount growth %", type: "NUMBER", description: "12-month headcount growth from enrichment." },
+    { name: "prodtusIcpScore", label: "ICP score", type: "NUMBER", description: "Deterministic ICP score 0-100, written by icp_scoring_v1. Do not edit." },
+    { name: "prodtusIcpBand", label: "ICP band", type: "TEXT", description: "A/B/C/D, insufficient_data, disqualified or suppressed. Written by icp_scoring_v1." },
+    { name: "prodtusIcpRuleVersion", label: "ICP rule version", type: "TEXT", description: "Rule set that produced the score." },
+    { name: "prodtusIcpReasons", label: "ICP reasons", type: "TEXT", description: "Why the score is what it is, one reason per line." },
+    { name: "prodtusIcpScoredAt", label: "ICP scored at", type: "DATE_TIME", description: "When the ICP score was last computed." },
   ],
   person: [
     { name: "prodtusSource", label: "Prodtus source", type: "TEXT", description: "System that last synced this record." },

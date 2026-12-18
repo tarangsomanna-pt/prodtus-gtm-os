@@ -14,6 +14,8 @@ This repository holds only Prodtus glue code and configuration. The upstream app
   logging, sharing the intake's matching and idempotency ([how it works](docs/integrations/opengtm-twenty.md)).
 - **Phase 4 done:** Appsmith workbench in the Prodtus design system: Overview, Prospecting queue,
   Accounts, Signals, Workflow centre ([runbook](docs/runbooks/appsmith.md), ADR 0007).
+- **Phase 5 done:** explainable ICP scoring (versioned rules, reasons, disqualifiers, suppression)
+  and deduplicated buying signals from OpenGTM ([how it works](docs/integrations/icp-and-signals.md), ADR 0008).
 - Decisions taken while the owner was away, and questions for them: [open questions](docs/plan/open-questions.md).
 - Plan: [docs/plan/poc-plan.md](docs/plan/poc-plan.md).
 

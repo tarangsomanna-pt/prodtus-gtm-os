@@ -94,6 +94,11 @@ export type Enrichment = {
   linkedinUrl?: string;
   description?: string;
   emailStatus?: string;
+  /** Phase 5 ICP inputs (Twenty custom fields). */
+  country?: string;
+  technologies?: string;
+  annualRevenueUsd?: number;
+  headcountGrowthPct?: number;
 };
 
 export type SyncRecord = {
@@ -249,15 +254,21 @@ function companyEnrichmentFields(deps: ProcessDeps, rec: SyncRecord, nowIso: str
     out.prodtusSource = rec.sourceSystem;
     out.prodtusSourceRef = rec.sourceRef;
     if (rec.sourceSystem === "opengtm") out.prodtusLastEnrichedAt = nowIso;
+    out.prodtusHqCountry = e.country;
+    out.prodtusTechnologies = e.technologies;
+    out.prodtusAnnualRevenueUsd = e.annualRevenueUsd !== undefined ? String(e.annualRevenueUsd) : undefined;
+    out.prodtusHeadcountGrowthPct = e.headcountGrowthPct !== undefined ? String(e.headcountGrowthPct) : undefined;
   }
   return out;
 }
+
+const NUMBER_FIELDS = new Set(["prodtusAnnualRevenueUsd", "prodtusHeadcountGrowthPct"]);
 
 /** Converts flat policy values into Twenty's field shapes. */
 export function toTwentyCompanyPatch(flat: Record<string, string>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(flat)) {
-    if (k === "employees") out.employees = Number(v);
+    if (k === "employees" || NUMBER_FIELDS.has(k)) out[k] = Number(v);
     else if (k === "linkedinUrl") out.linkedinLink = { primaryLinkUrl: v };
     else out[k] = v;
   }
@@ -298,6 +309,10 @@ export function currentCompanyValues(c: TwentyCompany): Record<string, unknown> 
     prodtusSource: c.prodtusSource ?? "",
     prodtusSourceRef: c.prodtusSourceRef ?? "",
     prodtusLastEnrichedAt: c.prodtusLastEnrichedAt ?? "",
+    prodtusHqCountry: c.prodtusHqCountry ?? "",
+    prodtusTechnologies: c.prodtusTechnologies ?? "",
+    prodtusAnnualRevenueUsd: c.prodtusAnnualRevenueUsd === null || c.prodtusAnnualRevenueUsd === undefined ? "" : String(c.prodtusAnnualRevenueUsd),
+    prodtusHeadcountGrowthPct: c.prodtusHeadcountGrowthPct === null || c.prodtusHeadcountGrowthPct === undefined ? "" : String(c.prodtusHeadcountGrowthPct),
   };
 }
 

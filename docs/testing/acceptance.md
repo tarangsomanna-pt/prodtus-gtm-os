@@ -73,3 +73,18 @@ Chrome after `npm run appsmith:import` (screenshots of all five pages, one actio
 Fixed while testing: n8n's runner froze `Error.prototype`, so zod's error object and undici's
 socket errors could crash an execution. Validation errors are now read defensively and the HTTP
 transport uses node:http with keep-alive off.
+
+## Phase 5: ICP scoring and signals
+
+Run on 2026-12-18 against the same local stack. `./scripts/e2e-opengtm.sh` 23/23 (adds ICP inputs,
+signals and scoring through n8n), `./scripts/e2e-workbench.sh` 14/14, Sheets e2e 26/26, unit tests 87.
+
+| Exit criterion / spec item | How | Result |
+|---|---|---|
+| Fixtures: high fit, low fit, missing, conflicting, disqualified | unit | ✅ A, D, insufficient_data, mixed with both sides explained, disqualified with score kept |
+| Missing data is unknown, not zero | unit | ✅ unknown components excluded from coverage; < 60% → "Not enough data" |
+| Suppression overrides | unit | ✅ domain suppression → band "suppressed" |
+| Versioned rules, every score explained | unit + e2e | ✅ rule version and reasons stored in the State sheet and in Twenty |
+| Idempotent scoring, verified writes | unit + e2e | ✅ unchanged inputs write nothing; a CRM write that doesn't stick is a failure; edited scores are repaired |
+| Signals stored with evidence, deduplicated | unit + e2e | ✅ second sync stores no duplicate; near duplicates go to review |
+| Review actions | unit + browser | ✅ Keep / Dismiss possible duplicates, Rescore ICP from the account page |

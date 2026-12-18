@@ -5,7 +5,7 @@ import type { SheetsClient, Row } from "./sheets";
  * Only n8n's service account writes here. Column lists are the contract; scripts/setup-sheets.mjs
  * creates tabs and header rows from this file, and readers map by header name.
  */
-export const STATE_SCHEMA_VERSION = "3";
+export const STATE_SCHEMA_VERSION = "4";
 
 export const STATE_TABS = {
   event_receipts: [
@@ -42,6 +42,10 @@ export const STATE_TABS = {
   // v3: deterministic ICP scores with their reasons and rule version (Phase 5). Latest row per company wins.
   icp_scores: [
     "company_id", "domain", "score", "band", "rule_version", "disqualified", "reasons", "input_hash", "scored_at", "correlation_id",
+  ],
+  // v4: do-not-contact list (Phase 5/6). Suppression overrides ICP and blocks every send.
+  suppression: [
+    "suppression_id", "kind", "value", "reason", "source", "status", "created_at", "created_by", "lifted_at", "lifted_by", "correlation_id",
   ],
   audit_log: ["ts", "actor", "action", "entity_type", "entity_ref", "outcome", "correlation_id", "details"],
   config: ["key", "value", "description"],

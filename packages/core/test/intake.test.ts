@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  STATE_SCHEMA_VERSION,
   INTAKE_COLUMNS,
   STATE_TABS,
   SheetsClient,
@@ -257,7 +258,7 @@ describe("sheet setup", () => {
     const first = await setupSheets(sheets, { stateSpreadsheetId: "S", intakeSpreadsheetId: "I", intakeTab: "Prospect Intake" });
     expect(first.created).toHaveLength(Object.keys(STATE_TABS).length + 1);
     expect(typeof first.intakeSheetId).toBe("number");
-    expect(emu.rows("S", "config")[0]).toMatchObject({ key: "schema_version", value: "3" });
+    expect(emu.rows("S", "config")[0]).toMatchObject({ key: "schema_version", value: STATE_SCHEMA_VERSION });
     expect(emu.structural.some((r: any) => r.setDataValidation)).toBe(true);
     const second = await setupSheets(sheets, { stateSpreadsheetId: "S", intakeSpreadsheetId: "I", intakeTab: "Prospect Intake" });
     expect(second.created).toEqual([]);
@@ -279,6 +280,6 @@ describe("sheet setup", () => {
     const report = await setupSheets(fresh, { stateSpreadsheetId: "S" });
     expect(report.headersWritten).toEqual(["state/event_receipts (+subject)"]);
     expect(emu.rows("S", "event_receipts")[0]).toMatchObject({ event_id: "e1", status: "succeeded", subject: "" });
-    expect(emu.rows("S", "config")[0]).toMatchObject({ value: "3" });
+    expect(emu.rows("S", "config")[0]).toMatchObject({ value: STATE_SCHEMA_VERSION });
   });
 });

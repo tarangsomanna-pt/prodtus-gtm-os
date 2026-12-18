@@ -7,6 +7,8 @@ import { STALE_PROCESSING_MS } from "./idempotency";
 import { MAX_ATTEMPTS } from "./reconcile";
 import type { Row } from "./sheets";
 import type { TwentyCompany } from "./twenty";
+import { ICP_RULES_V1, type IcpRules } from "./icp";
+import { latestScores, parseIcpReasons, scoreCompanies } from "./icpScoring";
 
 /**
  * Read models and operator actions for the Appsmith workbench (Phase 4).
@@ -25,6 +27,7 @@ export const WORKFLOW_CATALOGUE: WorkflowInfo[] = [
   { key: "gsheets_intake_v1", name: "Sheets intake", trigger: "Apps Script, on each ready row", runnable: false, description: "Signed rows from the intake sheet become Twenty companies and contacts." },
   { key: "gsheets_reconcile_v1", name: "Sheets reconciliation", trigger: "Every 15 minutes", runnable: true, description: "Re-sends ready rows the relay missed and retries failed ones. Never duplicates." },
   { key: "opengtm_prospect_sync_v1", name: "OpenGTM sync", trigger: "Every 10 minutes", runnable: true, description: "Approved OpenGTM rows fill empty fields in Twenty, with provenance." },
+  { key: "icp_scoring_v1", name: "ICP scoring", trigger: "Every hour", runnable: true, description: "Scores every account against the versioned ICP rules, with reasons, and writes the score to Twenty." },
   { key: "global_error_handler_v1", name: "Error handler", trigger: "When any workflow fails", runnable: false, description: "Records crashed runs so they show here." },
 ];
 
@@ -164,9 +167,9 @@ export async function workbenchView(deps: ProcessDeps, req: unknown, ctx: ViewCo
 async function overview(deps: ProcessDeps, params: Record<string, unknown>, now: Date, ctx: ViewContext) {
   const days = int(params.days, 7, 1, 90);
   const since = now.getTime() - days * DAY;
-  const t = await deps.store.tabs(["event_receipts", "workflow_runs", "review_queue", "conflicts", "signals"] as const).catch(async () =>
-    // A State sheet set up before Phase 5 has no signals tab yet.
-    ({ ...(await deps.store.tabs(["event_receipts", "workflow_runs", "review_queue", "conflicts"] as const)), signals: [] as Row[] }),
+  const t = await deps.store.tabs(["event_receipts", "workflow_runs", "review_queue", "conflicts", "signals", "icp_scores"] as const).catch(async () =>
+    // A State sheet set up before Phase 5 has no signals or icp_scores tab yet.
+    ({ ...(await deps.store.tabs(["event_receipts", "workflow_runs", "review_queue", "conflicts"] as const)), signals: [] as Row[], icp_scores: [] as Row[] }),
   );
   const list = prospectsFromReceipts(t.event_receipts, deps.twentyPublicUrl, now);
   let accountsTotal: number | null = null;
@@ -181,18 +184,21 @@ async function overview(deps: ProcessDeps, params: Record<string, unknown>, now:
   const attention = list.filter((p) => ["failed", "dead_letter", "retrying", "unknown"].includes(p.state));
   const runsFailed = t.workflow_runs.filter((r) => r.status === "failed" && within(r.started_at, since));
   const synced = list.filter((p) => p.state === "succeeded" && within(p.finishedAt, since));
-  const newSignals = t.signals.filter((s) => within(s.observed_at, since) && s.status !== "duplicate");
+  const newSignals = t.signals.filter((s) => within(s.observed_at, since) && s.status !== "duplicate" && s.status !== "dismissed");
+  const scores = [...latestScores(t.icp_scores).values()];
+  const qualified = scores.filter((r) => r.band === "A" || r.band === "B");
+  const pendingSignals = t.signals.filter((s) => s.status === "possible_duplicate");
 
   const kpis: Kpi[] = [
     { id: "accounts", label: "Accounts in Twenty", value: accountsTotal, note: twentyError ? "Twenty unreachable" : "All companies in the CRM", available: accountsTotal !== null },
     { id: "synced", label: `Prospects synced, last ${days} days`, value: synced.length, note: "From Sheets and OpenGTM", available: true },
-    { id: "review", label: "Waiting for review", value: openReview.length + openConflicts.length, note: `${plural(openReview.length, "record")}, ${plural(openConflicts.length, "field conflict")}`, available: true },
+    { id: "icp", label: "ICP-qualified accounts", value: scores.length ? qualified.length : null, note: scores.length ? `Band A or B, of ${plural(scores.length, "scored account")}` : "No account scored yet", available: scores.length > 0 },
+    { id: "review", label: "Waiting for review", value: openReview.length + openConflicts.length + pendingSignals.length, note: `${plural(openReview.length, "record")}, ${plural(openConflicts.length, "field conflict")}, ${plural(pendingSignals.length, "possible duplicate signal")}`, available: true },
     { id: "attention", label: "Syncs needing attention", value: attention.length, note: "Failed, retrying or stopped", available: true },
     { id: "signals", label: `New signals, last ${days} days`, value: newSignals.length, note: "From OpenGTM signal columns", available: true },
     { id: "runs_failed", label: `Failed workflow runs, last ${days} days`, value: runsFailed.length, note: "See Workflow centre", available: true },
   ];
   const unavailable = [
-    { label: "ICP-qualified accounts", reason: "ICP scoring arrives in Phase 5 (deterministic rules with reasons)." },
     { label: "Contacts with verified email", reason: "Needs an email verification provider in OpenGTM; none is configured." },
     { label: "Open opportunities and pipeline", reason: "Opportunities are managed in Twenty; shown here from Phase 6." },
     { label: "Overdue next steps", reason: "Next actions arrive with the account lifecycle in Phase 6." },
@@ -324,7 +330,8 @@ function companySummary(c: TwentyCompany, publicUrl: string) {
 
 async function accounts(deps: ProcessDeps, params: Record<string, unknown>, now: Date) {
   const page = await deps.twenty.listCompanies({ search: str(params.search, 80), limit: int(params.limit, 25, 5, 60), cursor: str(params.cursor, 400) || undefined });
-  const t = await deps.store.tabs(["event_receipts", "conflicts"] as const);
+  const t = await deps.store.tabs(["event_receipts", "conflicts", "icp_scores"] as const).catch(async () => ({ ...(await deps.store.tabs(["event_receipts", "conflicts"] as const)), icp_scores: [] as Row[] }));
+  const scores = latestScores(t.icp_scores);
   const list = prospectsFromReceipts(t.event_receipts, deps.twentyPublicUrl, now);
   const lastSync = new Map<string, Prospect>();
   for (const p of list) if (p.companyId && !lastSync.has(p.companyId)) lastSync.set(p.companyId, p);
@@ -333,8 +340,12 @@ async function accounts(deps: ProcessDeps, params: Record<string, unknown>, now:
     nextCursor: page.nextCursor ?? "",
     items: page.companies.map((c) => {
       const s = lastSync.get(c.id);
+      const summary = companySummary(c, deps.twentyPublicUrl);
+      const sc = scores.get(c.id);
+      // Without the Twenty ICP fields the State sheet still has the score.
+      if (summary.icpScore === null && sc) Object.assign(summary, { icpScore: Number(sc.score), icpBand: sc.band ?? "" });
       return {
-        ...companySummary(c, deps.twentyPublicUrl),
+        ...summary,
         lastSyncAt: s?.finishedAt ?? "",
         lastSyncSource: s?.sourceSystem ?? "",
         openConflicts: t.conflicts.filter((x) => x.canonical_record_id === c.id && (x.status === "open" || x.status === "")).length,
@@ -374,7 +385,7 @@ async function account(deps: ProcessDeps, params: Record<string, unknown>, now: 
     sources: t.identity_map.filter((r) => r.canonical_record_id === id).map((r) => ({ system: r.source_system, type: r.source_object_type, id: r.source_record_id, matchRule: r.match_rule, lastSeenAt: r.last_seen_at })),
     syncs: history,
     signals: t.signals.filter((s) => s.company_id === id).reverse().slice(0, 20).map(signalItem),
-    icp: latestScore ? icpItem(latestScore) : null,
+    icp: latestScore ? icpItem(latestScore) : icpFromCompany(company),
   };
 }
 
@@ -395,13 +406,17 @@ export function signalItem(s: Row) {
 }
 
 export function icpItem(r: Row) {
-  let reasons: unknown = [];
-  try {
-    reasons = JSON.parse(r.reasons || "[]");
-  } catch {
-    reasons = [];
-  }
-  return { score: Number(r.score), band: r.band, ruleVersion: r.rule_version, disqualified: r.disqualified === "true", reasons, scoredAt: r.scored_at };
+  const parsed = parseIcpReasons(r.reasons);
+  return { score: Number(r.score), band: r.band, ruleVersion: r.rule_version, disqualified: r.disqualified === "true", reasons: parsed.reasons, coverage: parsed.coverage ?? null, components: parsed.components, scoredAt: r.scored_at };
+}
+
+/** ICP as Twenty holds it, for when the State sheet has no score row (e.g. restored from an older backup). */
+function icpFromCompany(c: TwentyCompany) {
+  if (typeof c.prodtusIcpScore !== "number" || !c.prodtusIcpBand) return null;
+  return {
+    score: c.prodtusIcpScore, band: String(c.prodtusIcpBand), ruleVersion: String(c.prodtusIcpRuleVersion ?? ""), disqualified: c.prodtusIcpBand === "disqualified",
+    reasons: String(c.prodtusIcpReasons ?? "").split("\n").filter(Boolean), coverage: null, components: [], scoredAt: String(c.prodtusIcpScoredAt ?? ""),
+  };
 }
 
 async function signals(deps: ProcessDeps, params: Record<string, unknown>, now: Date) {
@@ -411,7 +426,9 @@ async function signals(deps: ProcessDeps, params: Record<string, unknown>, now: 
   } catch {
     return { available: false, items: [], total: 0, counts: {}, message: "The signals tab does not exist yet. Run scripts/setup-sheets.mjs." };
   }
-  let list = rows.filter((s) => s.status !== "duplicate").reverse().map(signalItem);
+  const status = str(params.status, 30);
+  let list = rows.filter((s) => s.status !== "duplicate" && (status ? s.status === status : s.status !== "dismissed")).reverse().map(signalItem);
+  const possibleDuplicates = rows.filter((s) => s.status === "possible_duplicate").length;
   const counts: Record<string, number> = {};
   for (const s of list) counts[s.category ?? ""] = (counts[s.category ?? ""] ?? 0) + 1;
   const category = str(params.category, 40);
@@ -423,7 +440,7 @@ async function signals(deps: ProcessDeps, params: Record<string, unknown>, now: 
   if (minConfidence) list = list.filter((s) => (s.confidence ?? 0) >= minConfidence);
   const limit = int(params.limit, 25, 5, 100);
   const offset = int(params.offset, 0, 0, 100000);
-  return { available: true, total: list.length, counts, offset, limit, items: list.slice(offset, offset + limit) };
+  return { available: true, total: list.length, counts, possibleDuplicates, offset, limit, items: list.slice(offset, offset + limit) };
 }
 
 async function workflows(deps: ProcessDeps, params: Record<string, unknown>, now: Date, ctx: ViewContext) {
@@ -475,7 +492,7 @@ const ActionRequest = z
   .object({
     request_id: z.string().uuid(),
     actor: z.string().trim().min(3).max(200),
-    action: z.enum(["review.resolve", "conflict.resolve", "event.release", "workflow.run"]),
+    action: z.enum(["review.resolve", "conflict.resolve", "event.release", "workflow.run", "signal.review", "icp.rescore"]),
     entity_ref: z.string().trim().min(1).max(300),
     payload: z.record(z.unknown()).default({}),
   })
@@ -486,7 +503,7 @@ export type ActionReply = { ok: boolean; status: "done" | "duplicate" | "rejecte
 /** Starts a runnable workflow in-process and returns its summary. Provided by the n8n Code node. */
 export type WorkflowRunners = Partial<Record<string, (ctx: { actor: string; requestId: string }) => Promise<Record<string, unknown>>>>;
 
-export async function workbenchAction(deps: ProcessDeps, raw: unknown, ctx: { now?: () => Date; runners?: WorkflowRunners } = {}): Promise<ActionReply> {
+export async function workbenchAction(deps: ProcessDeps, raw: unknown, ctx: { now?: () => Date; runners?: WorkflowRunners; icpRules?: IcpRules } = {}): Promise<ActionReply> {
   const parsed = ActionRequest.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, status: "rejected", message: `Bad request: ${issuesOf(parsed).join("; ")}` };
@@ -520,6 +537,14 @@ export async function workbenchAction(deps: ProcessDeps, raw: unknown, ctx: { no
       case "workflow.run":
         entityType = "workflow";
         reply = await runWorkflow(req, ctx.runners ?? {});
+        break;
+      case "signal.review":
+        entityType = "signal";
+        reply = await reviewSignal(deps, req);
+        break;
+      case "icp.rescore":
+        entityType = "company";
+        reply = await rescore(deps, req, ctx.icpRules ?? ICP_RULES_V1, clock);
         break;
     }
   } catch (e) {
@@ -624,6 +649,30 @@ async function runWorkflow(req: Req, runners: WorkflowRunners): Promise<ActionRe
     message: failed === 0 ? `${info.name} finished.` : `${info.name} finished with ${failed} failed record(s); see Workflow centre.`,
     result: summary,
   };
+}
+
+async function reviewSignal(deps: ProcessDeps, req: Req): Promise<ActionReply> {
+  const decision = str(req.payload.decision, 20);
+  if (decision !== "keep" && decision !== "dismiss") return { ok: false, status: "rejected", message: "Decision must be keep or dismiss." };
+  const [row] = await deps.store.find("signals", "signal_id", req.entity_ref);
+  if (!row) return { ok: false, status: "rejected", message: "Signal not found." };
+  const target = decision === "keep" ? "confirmed" : "dismissed";
+  if (row.status === target) return { ok: false, status: "rejected", message: `Already ${target}.` };
+  if (decision === "keep" && row.status !== "possible_duplicate") return { ok: false, status: "rejected", message: "Only possible duplicates need keeping." };
+  await deps.store.update("signals", Number(row._row), { status: target });
+  const [after] = await deps.store.find("signals", "signal_id", req.entity_ref);
+  if (after?.status !== target) return { ok: false, status: "failed", message: "The change did not stick; reload and try again." };
+  return { ok: true, status: "done", message: decision === "keep" ? "Kept: it now counts towards the ICP score at the next scoring run." : "Dismissed: it no longer counts.", result: signalItem(after) };
+}
+
+async function rescore(deps: ProcessDeps, req: Req, rules: IcpRules, clock: () => Date): Promise<ActionReply> {
+  if (!/^[0-9a-f-]{36}$/i.test(req.entity_ref)) return { ok: false, status: "rejected", message: "Pick an account." };
+  const [r] = await scoreCompanies(deps, rules, { now: clock(), companyIds: [req.entity_ref], correlationId: req.request_id });
+  if (!r) return { ok: false, status: "rejected", message: "This company is not in Twenty." };
+  if (r.action === "failed") return { ok: false, status: "failed", message: `Scoring failed: ${r.error}` };
+  if (r.action === "skipped_no_domain") return { ok: false, status: "rejected", message: "This company has no website, so it cannot be scored." };
+  const label = r.band === "insufficient_data" ? "not enough data" : r.band;
+  return { ok: true, status: "done", message: r.action === "unchanged" ? `Score unchanged: ${r.score} (${label}).` : `Scored ${r.score} (${label}).`, result: r };
 }
 
 /** A workflow_runs row for runs started from the workbench. */
