@@ -71,7 +71,7 @@ export function coreName(name: string): string {
 
 const VERB = "raises|raised|secures|secured|bags|bagged|closes|closed|lands|landed|nabs|receives|gets";
 const MONEY = /(\$|₹|\brs\.?\s?\d|\binr\b|\busd\b|\baed\b|\d+(\.\d+)?\s?(k|m|mn|million|cr|crore|lakh|bn|billion)\b|\bseed\b|\bseries [a-e]\b|\bpre-series\b|\bfunding\b|\bround\b|\binvestment\b)/i;
-const NOT_FUNDING = /\braise[sd]? (alarm|concerns?|questions?|awareness|money for|targets?|prices?|rates?)\b/i;
+const NOT_FUNDING = /\braise[sd]? (the )?(alarm|concerns?|questions?|awareness|money for|targets?|prices?|rates?)\b|\b(solar|power|wind|energy|infrastructure|real estate) project\b/i;
 const ROUND = /\b(pre-seed|seed|pre-series [a-e]|series [a-e]|bridge|angel)\b/i;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -128,6 +128,8 @@ export type WebEnrichResult = {
   employeesRange?: string;
   funding?: string;
   action: "updated" | "unchanged" | "conflict" | "failed" | "skipped_no_domain";
+  /** True when the homepage was requested this run (technology was empty). */
+  siteChecked?: boolean;
   error?: string;
 };
 
@@ -145,6 +147,7 @@ export async function webEnrichCompany(
   const want: Record<string, string> = {};
 
   if (!s(c.prodtusTechnologies)) {
+    res.siteChecked = true;
     try {
       const page = await fetcher(`https://${domain}/`);
       if (page.status >= 200 && page.status < 400 && page.text.length > 200) {

@@ -129,7 +129,7 @@ export async function runWebEnrichment(
   return {
     companies: results.length, updated: count("updated"), unchanged: count("unchanged"), conflicts: count("conflict"), failed,
     skipped_no_domain: count("skipped_no_domain"), sites_with_tools: withTech, sites_without_tools: noTool,
-    sites_unreachable: results.filter((r) => r.action !== "skipped_no_domain" && r.technologies === undefined).length,
+    sites_unreachable: results.filter((r) => r.siteChecked && r.technologies === undefined).length,
     funding_found: results.filter((r) => r.funding).length,
     funding: results.filter((r) => r.funding).map((r) => ({ domain: r.domain, title: r.funding })),
     errors: results.filter((r) => r.error).slice(0, 10).map((r) => ({ domain: r.domain, error: r.error })),

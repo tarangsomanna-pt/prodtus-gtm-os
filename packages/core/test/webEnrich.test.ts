@@ -46,6 +46,8 @@ describe("web enrichment helpers", () => {
     expect(isFundingHeadline("Northwind Energy secures $600 million for solar project", "Northwind")).toBe(false);
     expect(isFundingHeadline("Third Northwind Partners raises $750 million fund", "Northwind")).toBe(false);
     expect(isFundingHeadline("Northwind raises alarm over fake ads", "Northwind")).toBe(false);
+    expect(isFundingHeadline("Northwind raises the alarm over a fake investment advert", "Northwind")).toBe(false);
+    expect(isFundingHeadline("Northwind closes funding for 1 GW solar project", "Northwind")).toBe(false);
     expect(isFundingHeadline("Northwind secures central bank approval", "Northwind")).toBe(false);
     expect(isFundingHeadline("Fans raised money with a northwind kite", "Northwind")).toBe(false);
   });
