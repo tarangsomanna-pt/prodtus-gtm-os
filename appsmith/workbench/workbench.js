@@ -6,12 +6,12 @@
   "use strict";
 
   var PAGES = [
-    { id: "overview", label: "Overview", appsmith: "Overview" },
-    { id: "prospects", label: "Prospecting queue", appsmith: "Prospecting queue" },
-    { id: "accounts", label: "Accounts", appsmith: "Accounts" },
-    { id: "signals", label: "Signals", appsmith: "Signals" },
-    { id: "outbound", label: "Outbound", appsmith: "Outbound" },
-    { id: "workflows", label: "Workflow centre", appsmith: "Workflow centre" },
+    { id: "overview", label: "Overview", appsmith: "Overview", icon: "home" },
+    { id: "prospects", label: "Prospecting queue", appsmith: "Prospecting queue", icon: "inbox" },
+    { id: "accounts", label: "Accounts", appsmith: "Accounts", icon: "building" },
+    { id: "signals", label: "Signals", appsmith: "Signals", icon: "radio" },
+    { id: "outbound", label: "Outbound", appsmith: "Outbound", icon: "send" },
+    { id: "workflows", label: "Workflow centre", appsmith: "Workflow centre", icon: "flow" },
   ];
 
   // Lucide icons (ISC), 1.5px stroke, drawn with currentColor.
@@ -22,6 +22,12 @@
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
     clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
     arrow: '<path d="M5 12h14M12 5l7 7-7 7"/>',
+    home: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+    inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/>',
+    radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5M19.1 4.9C23 8.8 23 15.1 19.1 19"/><circle cx="12" cy="12" r="2"/>',
+    send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    flow: '<rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/>',
   };
   function icon(name) {
     var s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -204,20 +210,19 @@
     else if (data && data.ok === false) main.appendChild(errorBox(data.message || "This view could not load."));
     else if (!data) main.appendChild(errorBox("No data yet. If this stays, the workbench API datasource may be missing its key (see docs/runbooks/appsmith.md)."));
     else main.appendChild(VIEWS[page()](data));
-    var shell = h("div", { class: "wb pt-root" }, header(), main, toast(), confirmBox());
+    var shell = h("div", { class: "wb pt-root" }, sidebar(), h("div", { class: "wb-content" }, main), toast(), confirmBox());
     root.replaceChildren(shell);
   }
 
-  function header() {
-    return h("header", { class: "wb-header" },
-      h("div", { class: "wb-bar" },
-        h("a", { class: "wb-logo", href: "#main", "aria-label": "prodtus workbench, skip to content" },
-          h("span", { class: "wb-logo__mark" }, h("img", { src: LOGO_SRC, alt: "prodtus" })), h("span", {}, "GTM workbench")),
-        h("nav", { class: "wb-nav", "aria-label": "Workbench pages" },
-          PAGES.map(function (p) {
-            return h("button", { type: "button", "aria-current": p.id === page() ? "page" : null, onclick: function () { nav(p.id); } }, p.label);
-          })),
-        model.user ? h("span", { class: "wb-user" }, model.user) : null));
+  function sidebar() {
+    return h("aside", { class: "wb-side" },
+      h("a", { class: "wb-logo", href: "#main", "aria-label": "prodtus workbench, skip to content" },
+        h("span", { class: "wb-logo__mark" }, h("img", { src: LOGO_SRC, alt: "prodtus" })), h("span", {}, "GTM workbench")),
+      h("nav", { class: "wb-nav", "aria-label": "Workbench pages" },
+        PAGES.map(function (p) {
+          return h("button", { type: "button", "aria-current": p.id === page() ? "page" : null, onclick: function () { nav(p.id); } }, icon(p.icon), h("span", {}, p.label));
+        })),
+      model.user ? h("div", { class: "wb-user" }, h("span", { class: "wb-user__label" }, "Signed in as"), h("span", { class: "wb-user__email" }, model.user)) : null);
   }
   function head(overline, title, sub, right) {
     return h("div", { class: "wb-head" },
