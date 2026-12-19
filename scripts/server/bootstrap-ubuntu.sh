@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time preparation of a fresh Ubuntu 24.04 VM (tested target: Oracle Cloud Ampere A1, arm64).
+# One-time preparation of a fresh Ubuntu 24.04 VM (x86-64 or arm64; Google Cloud, Oracle Cloud or any VPS).
 # Installs Docker Engine + Compose, Node 22, Caddy; opens 80/443 in the host firewall; adds swap;
 # turns on automatic security updates. Safe to run twice. Run as the default user with sudo:
 #   bash scripts/server/bootstrap-ubuntu.sh
@@ -77,4 +77,4 @@ fi
 
 echo
 echo "Done. Log out and back in once so the docker group applies, then continue with"
-echo "docs/runbooks/oracle-cloud.md step 4."
+echo "the B2 steps in docs/runbooks/gcp.md (or oracle-cloud.md)."
