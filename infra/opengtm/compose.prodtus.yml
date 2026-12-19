@@ -17,6 +17,17 @@ services:
     ports:
       - "127.0.0.1:43130:3101"
 
+  # Free web search for Boomerang's enrichment providers (no API key). OpenGTM's .env sets
+  # SEARXNG_URL=http://searxng:8080, SEARXPOOL_DEFAULT_ENGINES=bing,qwant,yahoo and SEARXNG_SECRET.
+  searxng:
+    image: searxng/searxng:${SEARXNG_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET}
+    volumes:
+      - ../prodtus-gtm-os/infra/opengtm/searxng-settings.yml:/etc/searxng/settings.yml:ro
+    networks: [lead_net]
+
   nginx:
     networks:
       lead_net: {}
