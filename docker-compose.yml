@@ -22,6 +22,16 @@ x-twenty-env: &twenty-env
   EMAIL_FROM_ADDRESS: ${SMTP_FROM_EMAIL:-}
   EMAIL_SYSTEM_ADDRESS: ${SMTP_FROM_EMAIL:-}
   EMAIL_FROM_NAME: ${SMTP_FROM_NAME:-Prodtus}
+  # Mailbox and calendar sync (ADR 0013). IMAP/SMTP/CalDAV mailboxes (e.g. GoDaddy) need no Google setup.
+  IS_IMAP_SMTP_CALDAV_ENABLED: ${TWENTY_IMAP_ENABLED:-true}
+  # Gmail / Google Calendar: needs a Google OAuth client (TWENTY_GOOGLE_CLIENT_ID/SECRET).
+  AUTH_GOOGLE_ENABLED: ${TWENTY_GOOGLE_ENABLED:-false}
+  MESSAGING_PROVIDER_GMAIL_ENABLED: ${TWENTY_GOOGLE_ENABLED:-false}
+  CALENDAR_PROVIDER_GOOGLE_ENABLED: ${TWENTY_GOOGLE_ENABLED:-false}
+  AUTH_GOOGLE_CLIENT_ID: ${TWENTY_GOOGLE_CLIENT_ID:-}
+  AUTH_GOOGLE_CLIENT_SECRET: ${TWENTY_GOOGLE_CLIENT_SECRET:-}
+  AUTH_GOOGLE_CALLBACK_URL: ${TWENTY_SERVER_URL:-http://localhost:3020}/auth/google/redirect
+  AUTH_GOOGLE_APIS_CALLBACK_URL: ${TWENTY_SERVER_URL:-http://localhost:3020}/auth/google-apis/get-access-token
 
 services:
   twenty-server:
