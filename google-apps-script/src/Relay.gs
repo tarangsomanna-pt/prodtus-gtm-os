@@ -39,9 +39,30 @@ function prodtusConfig_() {
   return cfg;
 }
 
+var PRODTUS_DEFAULT_WEBHOOK_URL = 'https://hive.prodtus.com/webhook/prodtus/gsheets-intake-v1';
+
+/**
+ * First run of Set up: fills in missing settings so nobody has to open Script properties.
+ * The URL defaults to the live Hive webhook; the shared secret is asked for once and kept
+ * only in Script properties.
+ */
+function prodtusAskForSettings_() {
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('PRODTUS_WEBHOOK_URL')) props.setProperty('PRODTUS_WEBHOOK_URL', PRODTUS_DEFAULT_WEBHOOK_URL);
+  var secret = props.getProperty('PRODTUS_HMAC_SECRET');
+  if (secret && secret.length >= 32) return;
+  var ui = SpreadsheetApp.getUi();
+  var answer = ui.prompt('Connect to Prodtus', 'Paste the intake key you were given (64 characters).', ui.ButtonSet.OK_CANCEL);
+  if (answer.getSelectedButton() !== ui.Button.OK) throw new Error('Set up cancelled: no intake key entered.');
+  var value = String(answer.getResponseText() || '').trim();
+  if (value.length < 32) throw new Error('That intake key is too short. Run Prodtus > Set up again.');
+  props.setProperty('PRODTUS_HMAC_SECRET', value);
+}
+
 /** Installs the edit trigger and the 5-minute retry trigger. Safe to run more than once. */
 function prodtusSetup() {
   var ss = SpreadsheetApp.getActive();
+  prodtusAskForSettings_();
   prodtusConfig_();
   var existing = ScriptApp.getProjectTriggers();
   for (var i = 0; i < existing.length; i++) {

@@ -21,12 +21,13 @@ The account can open only spreadsheets shared with its email.
 1. Intake spreadsheet → Extensions → Apps Script. Create files matching `google-apps-script/src/`
    (`Envelope.gs`, `Relay.gs`) and replace `appsscript.json` (Project Settings → show manifest).
    Or use `clasp push` from `google-apps-script/` (see its README).
-2. Project Settings → Script properties:
-   - `PRODTUS_WEBHOOK_URL` = `https://<your-n8n-host>/webhook/prodtus/gsheets-intake-v1`
-   - `PRODTUS_HMAC_SECRET` = same value as `PRODTUS_HMAC_SECRET` in `.env`
-   - `PRODTUS_INTAKE_SHEET` = intake tab name
-3. Reload the spreadsheet → **Prodtus → Set up (install triggers)** and approve the scopes.
-4. Restrict who can edit the script: script editors can read Script properties.
+2. Reload the spreadsheet → **Prodtus → Set up (install triggers)**. On the first run it fills in
+   `PRODTUS_WEBHOOK_URL` (default `https://hive.prodtus.com/webhook/prodtus/gsheets-intake-v1`),
+   asks once for the intake key (= `PRODTUS_HMAC_SECRET` in `.env`), stores it in Script
+   properties, and installs the triggers. Google asks for the one-time authorisation here.
+   To change settings later: Project Settings → Script properties (`PRODTUS_WEBHOOK_URL`,
+   `PRODTUS_HMAC_SECRET`, `PRODTUS_INTAKE_SHEET`).
+3. Restrict who can edit the script: script editors can read Script properties.
 
 ## 4. Test
 Add a row, tick `ready_to_sync`. Within seconds `delivery_status` shows "Accepted by Prodtus" and
