@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ICP_RULES_V2, NO_TOOL_FOUND, STATE_TABS, SheetsClient, StateStore, TwentyClient, coreName, detectTechnologies,
+  ICP_RULES_V2, NO_TOOL_FOUND, isFundingHeadline, STATE_TABS, SheetsClient, StateStore, TwentyClient, coreName, detectTechnologies,
   fundingFromNews, parseEmployeesRange, parseRss, scoreIcp, webEnrichCompany, type Fetcher, type ProcessDeps,
 } from "../src/index";
 // @ts-expect-error plain JS test support
@@ -38,6 +38,16 @@ describe("web enrichment helpers", () => {
     expect(parseEmployeesRange("10-30 (Apollo band)")).toEqual([10, 30]);
     expect(parseEmployeesRange("11 to 50")).toEqual([11, 50]);
     expect(parseEmployeesRange("about 20")).toBeUndefined();
+  });
+
+  it("rejects headlines where the name is a common word or another company", () => {
+    expect(isFundingHeadline("Northwind raises $2M seed round", "Northwind")).toBe(true);
+    expect(isFundingHeadline("AI platform Northwind Labs bags Rs 16 Cr in pre-seed round", "Northwind Labs")).toBe(true);
+    expect(isFundingHeadline("Northwind Energy secures $600 million for solar project", "Northwind")).toBe(false);
+    expect(isFundingHeadline("Third Northwind Partners raises $750 million fund", "Northwind")).toBe(false);
+    expect(isFundingHeadline("Northwind raises alarm over fake ads", "Northwind")).toBe(false);
+    expect(isFundingHeadline("Northwind secures central bank approval", "Northwind")).toBe(false);
+    expect(isFundingHeadline("Fans raised money with a northwind kite", "Northwind")).toBe(false);
   });
 
   it("matches funding headlines on the distinctive name, inside the window", () => {

@@ -69,26 +69,44 @@ export function coreName(name: string): string {
   return c.length >= 3 ? c : name.trim().toLowerCase();
 }
 
-const FUNDING = /\b(raises?|raised|funding|seed|pre-seed|series [a-e]|pre-series [a-e]|secures?|bags|investment|funded|round)\b/i;
+const VERB = "raises|raised|secures|secured|bags|bagged|closes|closed|lands|landed|nabs|receives|gets";
+const MONEY = /(\$|₹|\brs\.?\s?\d|\binr\b|\busd\b|\baed\b|\d+(\.\d+)?\s?(k|m|mn|million|cr|crore|lakh|bn|billion)\b|\bseed\b|\bseries [a-e]\b|\bpre-series\b|\bfunding\b|\bround\b|\binvestment\b)/i;
+const NOT_FUNDING = /\braise[sd]? (alarm|concerns?|questions?|awareness|money for|targets?|prices?|rates?)\b/i;
 const ROUND = /\b(pre-seed|seed|pre-series [a-e]|series [a-e]|bridge|angel)\b/i;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/**
+ * A headline counts only when the company's distinctive name is followed directly by a funding verb
+ * (words in between must belong to the company's own name, so "Acme Energy raises" does not match "Acme"),
+ * and the rest names money or a round. Precision over recall: a miss leaves the signal unknown.
+ */
+export function isFundingHeadline(title: string, companyName: string): boolean {
+  const name = coreName(companyName);
+  const own = new Set(companyName.toLowerCase().split(/[^a-z0-9&.-]+/).filter(Boolean));
+  const re = new RegExp(`(^|[^a-z0-9])${escapeRe(name)}((?:\\s+[\\w&.-]+){0,3}?)\\s+(${VERB})\\b(.*)$`, "i");
+  const m = title.match(re);
+  if (!m) return false;
+  const between = (m[2] ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (between.some((w) => !own.has(w))) return false;
+  const rest = `${m[3]} ${m[4] ?? ""}`;
+  return MONEY.test(m[4] ?? "") && !NOT_FUNDING.test(rest);
+}
+
 /** Best funding headline inside the window that names the company; undefined when none. */
 export function fundingFromNews(items: NewsItem[], companyName: string, now: Date, windowDays = 180): Signal | undefined {
-  const name = coreName(companyName);
-  const nameRe = new RegExp(`(^|[^a-z0-9])${escapeRe(name)}([^a-z0-9]|$)`, "i");
   const since = now.getTime() - windowDays * 86_400_000;
   const hits = items
     .map((i) => ({ i, t: Date.parse(i.pubDate) }))
-    .filter(({ i, t }) => Number.isFinite(t) && t >= since && t <= now.getTime() + 86_400_000 && nameRe.test(i.title) && FUNDING.test(i.title))
+    .filter(({ i, t }) => Number.isFinite(t) && t >= since && t <= now.getTime() + 86_400_000 && isFundingHeadline(i.title.split("\n")[0] ?? "", companyName))
     .sort((a, b) => b.t - a.t);
   const top = hits[0];
   if (!top) return undefined;
   const { i, t } = top;
-  const round = i.title.match(ROUND)?.[1];
+  const headline = (i.title.split("\n")[0] ?? "").slice(0, 300);
+  const round = headline.match(ROUND)?.[1];
   return {
     category: "funding",
-    title: round ? `${round.replace(/\b\w/g, (c: string) => c.toUpperCase())} round: ${i.title}` : i.title,
+    title: round ? `${round.replace(/\b\w/g, (c: string) => c.toUpperCase())} round: ${headline}` : headline,
     url: i.link || undefined,
     observedAt: new Date(t).toISOString(),
     // A headline match, not a verified filing.
@@ -232,4 +250,20 @@ export async function webEnrichCompanies(
     out.push(await webEnrichCompany(deps, slow, c, { ranges: opts.ranges, signalRows, now: opts.now?.() ?? new Date(), correlationId, skipNews: opts.skipNews }));
   }
   return out;
+}
+
+/** Re-applies the current headline rule to stored web funding signals; dismisses those that no longer pass. */
+export async function recheckWebFundingSignals(deps: ProcessDeps): Promise<{ checked: number; dismissed: number }> {
+  const rows = await deps.store.all("signals");
+  let checked = 0, dismissed = 0;
+  for (const r of rows) {
+    if (r.source_system !== "web_enrichment" || r.category !== "funding" || r.status === "dismissed") continue;
+    checked++;
+    const headline = (r.title ?? "").replace(/^[\w -]+ round: /, "");
+    if (!isFundingHeadline(headline.split("\n")[0] ?? "", r.company_name ?? "")) {
+      await deps.store.update("signals", Number(r._row), { status: "dismissed" });
+      dismissed++;
+    }
+  }
+  return { checked, dismissed };
 }

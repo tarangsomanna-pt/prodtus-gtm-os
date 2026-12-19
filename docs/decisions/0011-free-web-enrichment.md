@@ -13,8 +13,11 @@ Apollo's free plan hides those filters, Crustdata has no credits, and the owner'
   Brevo, LeadSquared, Marketo). A page that loads with none of them stores
   `none detected on website`, which the ICP treats as checked (fit under `mode: "lacks"`), not unknown.
   An unreachable site leaves the field empty (unknown).
-- **Funding**: Google News RSS, last 180 days. A headline that names the company's distinctive name
-  and a funding word becomes a `funding` signal with confidence 0.6 (a headline, not a filing).
+- **Funding**: Google News RSS, last 180 days. A headline counts only when the company's distinctive
+  name is followed directly by a funding verb (raises, secures, bags…; any words in between must be
+  part of the company's own name) and the rest names money or a round. It becomes a `funding` signal
+  with confidence 0.6 (a headline, not a filing). The first run used a looser rule and produced false
+  hits on common-word names; `--recheck-funding` dismisses stored signals that fail the current rule.
 - **Headcount band**: a range like `10-30` from the prospect list goes in the new X3 field
   `prodtusEmployeesRange`. The ICP scores a band inside the ideal range as met; it never invents a count.
   The ICP input hash only includes the band when there is one, so existing scores are not churned.
