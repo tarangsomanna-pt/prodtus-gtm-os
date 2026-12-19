@@ -4,7 +4,8 @@
 
 # Prodtus One (workbench, Appsmith)
 one.prodtus.com {
-	reverse_proxy 127.0.0.1:8080
+	encode gzip
+	reverse_proxy 127.0.0.1:8090
 }
 
 # X3 (CRM, Twenty), through the brand layer (infra/brand).

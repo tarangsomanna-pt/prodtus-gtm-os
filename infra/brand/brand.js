@@ -6,8 +6,8 @@
   "use strict";
   var me = document.currentScript;
   if (!me) return;
-  var to = me.getAttribute("data-to");
-  var from = me.getAttribute("data-from").split("|").map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); });
+  var to = me.getAttribute("data-to") || "";
+  var from = (me.getAttribute("data-from") || "\u0000").split("|").map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); });
   // Whole words only, and not inside links or file names such as docs.n8n.io or opengtm-mark.svg.
   var re = new RegExp("(^|[^\\w./@-])(" + from.join("|") + ")(?![\\w/@-]|\\.\\w)", "g");
   var swap = function (s) { return s.replace(re, function (_, pre) { return pre + to; }); };
@@ -41,11 +41,11 @@
       for (var i = 0; i < list.length; i++) {
         var m = list[i];
         if (m.type === "characterData") fixNode(m.target);
-        else if (m.type === "attributes") { var v = m.target.getAttribute(m.attributeName); if (v && has(v)) m.target.setAttribute(m.attributeName, swap(v)); }
+        else if (m.type === "attributes") { if (m.attributeName === "href") continue; var v = m.target.getAttribute(m.attributeName); if (v && has(v)) m.target.setAttribute(m.attributeName, swap(v)); }
         else for (var j = 0; j < m.addedNodes.length; j++) fixNode(m.addedNodes[j]);
       }
       fixHead();
-    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS.concat(["href"]) });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
