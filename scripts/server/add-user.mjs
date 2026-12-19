@@ -15,7 +15,7 @@ const admin = (env.NEW_ROLE || "admin") === "admin";
 if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) || password.length < 8) { console.error("Set NEW_EMAIL and NEW_PASSWORD (8+ characters)."); process.exit(1); }
 const only = (env.ONLY || "one,x3,boomerang,hive").split(",");
 const creds = existsSync(`${homedir()}/prodtus-credentials.txt`) ? readFileSync(`${homedir()}/prodtus-credentials.txt`, "utf8") : "";
-const credOf = (label) => { const m = creds.match(new RegExp(`^${label}[^:]*: (\\S+) / (\\S+)$`, "m")); return m ? { email: m[1], password: m[2] } : undefined; };
+const credOf = (label) => { const m = creds.match(new RegExp(`^${label}.*?(\\S+@\\S+) / (\\S+)$`, "m")); return m ? { email: m[1], password: m[2] } : undefined; };
 const results = [];
 const step = async (name, fn) => { if (!only.includes(name)) return; try { results.push(`${name}: ${await fn()}`); } catch (e) { results.push(`${name}: FAILED ${e.message}`); } };
 
