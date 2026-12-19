@@ -94,7 +94,8 @@ export async function withRetry(system: string, http: Http, req: HttpRequest, op
       const retryAfter = Number(res.headers["retry-after"]);
       if (i < attempts - 1) {
         const backoff = Math.min(max, base * 2 ** i);
-        await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(max, retryAfter * 1000) : Math.random() * backoff);
+        // A 429 is a quota window: wait it out. Other retryable errors use jittered backoff.
+        await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(max, retryAfter * 1000) : res.status === 429 ? backoff : Math.random() * backoff);
       }
     } catch (e) {
       if (e instanceof HttpError) throw e;

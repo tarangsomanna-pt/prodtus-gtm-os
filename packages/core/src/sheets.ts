@@ -101,14 +101,17 @@ export class SheetsClient {
     return j.access_token;
   }
 
+  private readonly retry = { attempts: 7, baseDelayMs: 2000, maxDelayMs: 30_000 };
+
   private async call(method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<any> {
     const token = await this.accessToken();
+    // Sheets' quota is per minute (about 60 writes): ride out a 429 with waits of up to 30 s.
     const res = await withRetry("google_sheets", this.http, {
       method,
       url: `${this.baseUrl}${path}`,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    }, this.retry);
     if (res.status < 200 || res.status >= 300) {
       throw new HttpError("google_sheets", res.status, `Sheets ${method} failed with ${res.status}`, false);
     }

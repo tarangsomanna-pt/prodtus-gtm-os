@@ -55,7 +55,9 @@ export async function runOpenGtmSync(env: RuntimeEnv, ctx: RunCtx = {}): Promise
   const entity = workbooks.map((w) => w.workbookId).join(",");
   let results;
   try {
-    results = await syncOpenGtm(deps, client, workbooks, { executionId: ctx.executionId, maxRows: ctx.maxRows ?? 40 });
+    // Each record costs several State-sheet writes and Sheets allows about 60 a minute, so runs stay small.
+    const batch = Number(env.OPENGTM_SYNC_MAX_ROWS) > 0 ? Number(env.OPENGTM_SYNC_MAX_ROWS) : 15;
+    results = await syncOpenGtm(deps, client, workbooks, { executionId: ctx.executionId, maxRows: ctx.maxRows ?? batch });
   } catch (e) {
     // OpenGTM unreachable or login refused: the run is visible as failed, then rethrown for n8n.
     await recordRun(env, OPENGTM_WORKFLOW_KEY, started, 0, ctx, entity, (e as Error).message.slice(0, 300));

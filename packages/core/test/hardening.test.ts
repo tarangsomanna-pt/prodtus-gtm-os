@@ -78,7 +78,7 @@ describe("pagination and rate limits", () => {
     expect(await scoreCompanies(deps(ok), ICP_RULES_V1, {})).toHaveLength(1);
     const down = createTwentyFake({ failNext: Array.from({ length: 10 }, () => ({ method: "GET", path: "/rest/companies", status: 429 })) });
     await expect(scoreCompanies(deps(down), ICP_RULES_V1, {})).rejects.toThrow(/429/);
-  });
+  }, 20000);
 });
 
 describe("Sheets auth from the VM's service account (GOOGLE_AUTH=gce)", () => {
