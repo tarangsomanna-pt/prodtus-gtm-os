@@ -9,6 +9,7 @@ export const TWENTY_CUSTOM_FIELDS: Record<"company" | "person", Array<{ name: st
     { name: "prodtusSourceRef", label: "Prodtus source ref", type: "TEXT", description: "Source record reference, e.g. workbook#row." },
     { name: "prodtusLastEnrichedAt", label: "Last enriched", type: "DATE_TIME", description: "When enrichment data was last synced." },
     { name: "prodtusHqCountry", label: "HQ country", type: "TEXT", description: "Headquarters country from enrichment (ICP geography)." },
+    { name: "prodtusEmployeesRange", label: "Employees (band)", type: "TEXT", description: "Headcount band such as 10-30 when no exact count is known (ICP size)." },
     { name: "prodtusTechnologies", label: "Technologies", type: "TEXT", description: "Comma-separated tech stack from enrichment (ICP technology)." },
     { name: "prodtusAnnualRevenueUsd", label: "Annual revenue (USD)", type: "NUMBER", description: "Estimated annual revenue from enrichment." },
     { name: "prodtusHeadcountGrowthPct", label: "Headcount growth %", type: "NUMBER", description: "12-month headcount growth from enrichment." },

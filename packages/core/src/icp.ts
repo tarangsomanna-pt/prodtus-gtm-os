@@ -128,6 +128,8 @@ export function icpRulesFrom(raw: string | undefined): IcpRules {
 export type IcpInput = {
   domain: string;
   employees?: number;
+  /** Headcount band such as [10, 30] when only a range is known (e.g. from a prospect list). Used when `employees` is missing. */
+  employeesRange?: [number, number];
   industry?: string;
   country?: string;
   revenueUsd?: number;
@@ -155,6 +157,8 @@ export type IcpResult = {
 };
 
 const lc = (s: string | undefined) => (s ?? "").trim().toLowerCase();
+/** Technologies value meaning "website checked, no known tool found" (web enrichment). */
+export const NO_TOOL_FOUND = "none detected on website";
 const inRange = (n: number, [lo, hi]: [number, number]) => n >= lo && n <= hi;
 const fmtNum = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 
@@ -174,7 +178,16 @@ export function scoreIcp(input: IcpInput, rules: IcpRules, now: Date): IcpResult
 
   // Firmographic: company size.
   const f = rules.firmographic;
-  if (input.employees === undefined || !Number.isFinite(input.employees)) c.push(component("firmographic", "Company size", f.weight, "unknown", "Employee count unknown"));
+  const sizeBand = input.employeesRange;
+  if ((input.employees === undefined || !Number.isFinite(input.employees)) && sizeBand) {
+    const label = `${sizeBand[0]}-${sizeBand[1]} employees (sizeBand)`;
+    const within = (r: [number, number]) => sizeBand[0] >= r[0] && sizeBand[1] <= r[1];
+    const overlaps = (r: [number, number]) => sizeBand[0] <= r[1] && sizeBand[1] >= r[0];
+    if (within(f.employeesIdeal)) c.push(component("firmographic", "Company size", f.weight, "met", `${label} is inside the ideal ${f.employeesIdeal[0]}-${f.employeesIdeal[1]}`));
+    else if (overlaps(f.employeesIdeal) || within(f.employeesAcceptable)) c.push(component("firmographic", "Company size", f.weight, "partial", `${label} is partly outside the ideal ${f.employeesIdeal[0]}-${f.employeesIdeal[1]}`));
+    else if (overlaps(f.employeesAcceptable)) c.push(component("firmographic", "Company size", f.weight, "partial", `${label} overlaps the acceptable ${f.employeesAcceptable[0]}-${f.employeesAcceptable[1]}`, 0.25));
+    else c.push(component("firmographic", "Company size", f.weight, "miss", `${label} is outside the acceptable ${f.employeesAcceptable[0]}-${f.employeesAcceptable[1]}`));
+  } else if (input.employees === undefined || !Number.isFinite(input.employees)) c.push(component("firmographic", "Company size", f.weight, "unknown", "Employee count unknown"));
   else if (inRange(input.employees, f.employeesIdeal)) c.push(component("firmographic", "Company size", f.weight, "met", `${input.employees} employees is inside the ideal ${f.employeesIdeal[0]}-${f.employeesIdeal[1]}`));
   else if (inRange(input.employees, f.employeesAcceptable)) c.push(component("firmographic", "Company size", f.weight, "partial", `${input.employees} employees is outside the ideal ${f.employeesIdeal[0]}-${f.employeesIdeal[1]} but acceptable`));
   else c.push(component("firmographic", "Company size", f.weight, "miss", `${input.employees} employees is outside the acceptable ${f.employeesAcceptable[0]}-${f.employeesAcceptable[1]}`));
@@ -218,8 +231,10 @@ export function scoreIcp(input: IcpInput, rules: IcpRules, now: Date): IcpResult
 
   // Technology.
   const t = rules.technology;
-  const tech = (input.technologies ?? []).map((x) => x.trim()).filter(Boolean);
-  if (!tech.length) c.push(component("technology", "Technology", t.weight, "unknown", "Tech stack unknown"));
+  const raw = (input.technologies ?? []).map((x) => x.trim()).filter(Boolean);
+  const tech = raw.filter((x) => lc(x) !== NO_TOOL_FOUND);
+  if (!raw.length) c.push(component("technology", "Technology", t.weight, "unknown", "Tech stack unknown"));
+  else if (!tech.length) c.push(component("technology", "Technology", t.weight, t.mode === "lacks" ? "met" : "miss", t.mode === "lacks" ? "No CRM or marketing tool found on the website" : "No target tools found on the website"));
   else if (t.mode === "lacks") {
     const has = tech.filter((x) => matches(x, t.ideal));
     const light = tech.filter((x) => !has.includes(x) && matches(x, t.acceptable));
@@ -303,6 +318,7 @@ export function icpInputHash(input: IcpInput, ruleVersion: string, now: Date, wi
     v: ruleVersion,
     d: lc(input.domain),
     e: input.employees ?? null,
+    ...(input.employeesRange ? { er: input.employeesRange } : {}),
     i: lc(input.industry),
     c: lc(input.country),
     r: input.revenueUsd ?? null,

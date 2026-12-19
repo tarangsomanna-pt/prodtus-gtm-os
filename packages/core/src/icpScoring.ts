@@ -4,6 +4,7 @@ import { normaliseDomain, normaliseEmail } from "./identity";
 import type { ProcessDeps } from "./intake";
 import type { Row } from "./sheets";
 import { activeSignals } from "./signals";
+import { parseEmployeesRange } from "./webEnrich";
 import type { TwentyCompany, TwentyPerson } from "./twenty";
 
 export const ICP_WORKFLOW_KEY = "icp_scoring_v1";
@@ -40,6 +41,7 @@ export function icpInputFor(c: TwentyCompany, people: TwentyPerson[], signalRows
   return {
     domain,
     employees: num(c.employees),
+    employeesRange: parseEmployeesRange(c.prodtusEmployeesRange),
     industry: str(c.industry),
     country: str(address.addressCountry) ?? str(c.prodtusHqCountry),
     revenueUsd: num(c.prodtusAnnualRevenueUsd),

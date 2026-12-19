@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { OPENGTM_WORKFLOW_KEY, syncOpenGtm } from "./opengtm";
 import { RECONCILE_WORKFLOW_KEY, reconcileIntakeSheet } from "./reconcile";
 import { ICP_WORKFLOW_KEY, scoreCompanies } from "./icpScoring";
+import { WEB_ENRICH_WORKFLOW_KEY, httpFetcher, webEnrichCompanies, type Fetcher } from "./webEnrich";
 import { icpRulesFrom } from "./icp";
 import { timingSafeEqual } from "node:crypto";
 import { ingestProviderEvents } from "./outbound";
@@ -100,6 +101,38 @@ export async function runIcpScoring(env: RuntimeEnv, ctx: RunCtx & { companyIds?
     rule_version: rules.version, scored: count("scored"), unchanged: count("unchanged"), crm_repaired: count("crm_repaired"),
     skipped_no_domain: count("skipped_no_domain"), failed, bands,
     results: results.filter((r) => r.action !== "unchanged").slice(0, 50).map((r) => ({ company: r.companyId, domain: r.domain, action: r.action, score: r.score ?? null, band: r.band ?? null, error: r.error ?? null })),
+  };
+}
+
+/** web_enrichment_v1: free homepage + news pass (ADR 0011). Slow on purpose: about one request a second. */
+export async function runWebEnrichment(
+  env: RuntimeEnv,
+  ctx: RunCtx & { ranges?: Record<string, string>; companyIds?: string[]; skipNews?: boolean; delayMs?: number; fetcher?: Fetcher } = {},
+): Promise<Record<string, unknown>> {
+  const deps = depsFrom(env);
+  const started = new Date();
+  let results;
+  try {
+    results = await webEnrichCompanies(deps, ctx.fetcher ?? httpFetcher, {
+      ranges: ctx.ranges, companyIds: ctx.companyIds, correlationId: ctx.correlationId, skipNews: ctx.skipNews,
+      delayMs: ctx.delayMs ?? 1000, maxCompanies: ctx.maxRows ?? 500,
+    });
+  } catch (e) {
+    await recordRun(env, WEB_ENRICH_WORKFLOW_KEY, started, 0, ctx, "", (e as Error).message.slice(0, 300));
+    throw e;
+  }
+  const failed = results.filter((r) => r.action === "failed").length;
+  await recordRun(env, WEB_ENRICH_WORKFLOW_KEY, started, failed, ctx);
+  const count = (a: string) => results.filter((r) => r.action === a).length;
+  const withTech = results.filter((r) => r.technologies?.length).length;
+  const noTool = results.filter((r) => r.technologies && !r.technologies.length).length;
+  return {
+    companies: results.length, updated: count("updated"), unchanged: count("unchanged"), conflicts: count("conflict"), failed,
+    skipped_no_domain: count("skipped_no_domain"), sites_with_tools: withTech, sites_without_tools: noTool,
+    sites_unreachable: results.filter((r) => r.action !== "skipped_no_domain" && r.technologies === undefined).length,
+    funding_found: results.filter((r) => r.funding).length,
+    funding: results.filter((r) => r.funding).map((r) => ({ domain: r.domain, title: r.funding })),
+    errors: results.filter((r) => r.error).slice(0, 10).map((r) => ({ domain: r.domain, error: r.error })),
   };
 }
 
