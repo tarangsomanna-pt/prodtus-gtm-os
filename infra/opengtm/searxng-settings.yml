@@ -1,6 +1,6 @@
 # Self-hosted SearXNG for Boomerang's free web-search providers (crosslinked, decision_maker,
 # social_finder...). From a cloud IP, Google/DuckDuckGo/Brave/Startpage show captchas; Bing, Qwant
-# and Yahoo answer, so Boomerang asks for those (SEARXPOOL_DEFAULT_ENGINES). The secret comes from
+# and Yahoo answer (Qwant blocks too), so Boomerang asks for bing,yahoo (SEARXPOOL_DEFAULT_ENGINES). The secret comes from
 # SEARXNG_SECRET in OpenGTM's .env, never from this file.
 use_default_settings: true
 server:
@@ -8,4 +8,4 @@ server:
   image_proxy: false
 search:
   formats: [html, json]
-  safe_search: 0
+  safe_search: 2
