@@ -30,6 +30,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 40
+      # First start runs migrations; on a 2-vCPU VM that takes several minutes.
+      start_period: 600s
     restart: unless-stopped
     networks: [prodtus]
 
@@ -111,6 +113,10 @@ services:
       - "127.0.0.1:8080:80"
     volumes:
       - appsmith-stacks:/appsmith-stacks
+    environment:
+      # Only invited users get in: no self sign-up once the admin exists.
+      APPSMITH_SIGNUP_DISABLED: ${APPSMITH_SIGNUP_DISABLED:-true}
+      APPSMITH_DISABLE_TELEMETRY: "true"
     restart: unless-stopped
     networks: [prodtus]
 
