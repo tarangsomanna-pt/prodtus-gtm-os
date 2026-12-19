@@ -6,12 +6,16 @@
   "use strict";
   var me = document.currentScript;
   if (!me) return;
-  var to = me.getAttribute("data-to") || "";
-  var from = (me.getAttribute("data-from") || "\u0000").split("|").map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); });
-  // Whole words only, and not inside links or file names such as docs.n8n.io or opengtm-mark.svg.
-  var re = new RegExp("(^|[^\\w./@-])(" + from.join("|") + ")(?![\\w/@-]|\\.\\w)", "g");
-  var swap = function (s) { return s.replace(re, function (_, pre) { return pre + to; }); };
-  var has = function (s) { re.lastIndex = 0; var r = re.test(s); re.lastIndex = 0; return r; };
+  // data-from / data-to: groups separated by ";" (data-from "A|B;C" with data-to "X;Y" maps A and B to X, C to Y).
+  var esc = function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); };
+  var tos = (me.getAttribute("data-to") || "").split(";");
+  var maps = (me.getAttribute("data-from") || "").split(";").map(function (g, i) {
+    var words = g.split("|").filter(Boolean).map(esc);
+    // Whole words only, and not inside links or file names such as docs.n8n.io or opengtm-mark.svg.
+    return words.length ? { re: new RegExp("(^|[^\\w./@-])(" + words.join("|") + ")(?![\\w/@-]|\\.\\w)", "g"), to: tos[i] || "" } : null;
+  }).filter(Boolean);
+  var swap = function (str) { maps.forEach(function (m) { str = str.replace(m.re, function (_, pre) { return pre + m.to; }); }); return str; };
+  var has = function (str) { return maps.some(function (m) { m.re.lastIndex = 0; var r = m.re.test(str); m.re.lastIndex = 0; return r; }); };
   // Optional: CSS selectors to hide, visible labels to hide (buttons and links), images to swap,
   // and path prefixes to send elsewhere (used to keep in-app AI chat out of sight).
   var hideSel = me.getAttribute("data-hide");

@@ -260,7 +260,7 @@
         h("ul", { class: "wb-credits" }, CREDITS.map(function (c) {
           return h("li", {}, h("strong", {}, c[0]), " is built on ", extLink(c[3], c[1]), " (" + c[2] + ").");
         })),
-        h("p", { class: "wb-meta" }, "Source code for each project is available at the links above."),
+        h("p", { class: "wb-meta" }, "Boomerang's interface design is inspired by Bagas Prayogo, with its mascot by koniu. Source code for each project is available at the links above."),
         h("div", { class: "wb-actions" }, h("button", { class: "pt-btn pt-btn--secondary", type: "button", onclick: close, autofocus: true }, "Close"))));
   }
   function head(overline, title, sub, right) {
