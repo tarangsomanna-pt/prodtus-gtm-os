@@ -199,3 +199,6 @@ table.wb-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .wb-prewrap { white-space: pre-wrap; word-break: break-word; }
 .wb-notes p { margin: 6px 0 0; color: var(--ink-soft); font-size: 14px; }
 .wb-list li .wb-actions { flex-wrap: nowrap; flex-shrink: 0; }
+/* Inline icons never take more than their text line, whatever the context. */
+.wb svg { max-width: 24px; max-height: 24px; }
+.wb-loading svg, .wb-error h3 svg { width: 18px; height: 18px; flex: none; }

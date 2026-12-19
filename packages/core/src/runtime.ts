@@ -98,7 +98,8 @@ const yes = (v: string | undefined) => /^(1|true|yes)$/i.test((v ?? "").trim());
 export function providerFrom(env: RuntimeEnv): OutboundProvider | undefined {
   const name = (env.OUTBOUND_PROVIDER ?? "").trim().toLowerCase();
   if (!name) return undefined;
-  if (name === "brevo") return new BrevoProvider({ apiKey: required(env, "BREVO_API_KEY"), baseUrl: env.BREVO_API_URL || undefined });
+  // Chosen but no key yet: nothing can be sent, but every view and action keeps working.
+  if (name === "brevo") return env.BREVO_API_KEY ? new BrevoProvider({ apiKey: env.BREVO_API_KEY, baseUrl: env.BREVO_API_URL || undefined }) : undefined;
   throw new Error(`Unsupported OUTBOUND_PROVIDER ${name}; supported: brevo`);
 }
 
