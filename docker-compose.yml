@@ -11,6 +11,15 @@ x-twenty-env: &twenty-env
   STORAGE_TYPE: local
   ENCRYPTION_KEY: ${TWENTY_ENCRYPTION_KEY:?set TWENTY_ENCRYPTION_KEY}
   IS_SIGN_UP_DISABLED: ${TWENTY_SIGN_UP_DISABLED:-false}
+  # Invites and password resets. Left unset, Twenty only logs emails (nothing is sent).
+  EMAIL_DRIVER: ${TWENTY_EMAIL_DRIVER:-}
+  EMAIL_SMTP_HOST: ${SMTP_HOST:-}
+  EMAIL_SMTP_PORT: ${SMTP_PORT:-587}
+  EMAIL_SMTP_USER: ${SMTP_USER:-}
+  EMAIL_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  EMAIL_FROM_ADDRESS: ${SMTP_FROM_EMAIL:-}
+  EMAIL_SYSTEM_ADDRESS: ${SMTP_FROM_EMAIL:-}
+  EMAIL_FROM_NAME: ${SMTP_FROM_NAME:-Prodtus}
 
 services:
   twenty-server:
@@ -100,6 +109,14 @@ services:
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       EXECUTIONS_DATA_PRUNE: "true"
       EXECUTIONS_DATA_MAX_AGE: "336"
+      # Hive (n8n) invites and password resets use the same SMTP relay.
+      N8N_EMAIL_MODE: ${N8N_EMAIL_MODE:-}
+      N8N_SMTP_HOST: ${SMTP_HOST:-}
+      N8N_SMTP_PORT: ${SMTP_PORT:-587}
+      N8N_SMTP_USER: ${SMTP_USER:-}
+      N8N_SMTP_PASS: ${SMTP_PASSWORD:-}
+      N8N_SMTP_SENDER: ${SMTP_SENDER:-}
+      N8N_SMTP_SSL: "false"
     volumes:
       - n8n-data:/home/node/.n8n
     restart: unless-stopped
