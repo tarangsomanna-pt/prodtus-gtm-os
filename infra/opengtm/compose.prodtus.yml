@@ -5,6 +5,18 @@
 # Start the Prodtus stack first: it creates the `prodtus` network.
 # Keep OpenGTM's own published port on loopback by setting PORT=127.0.0.1:3000 in OpenGTM's .env.
 services:
+  # OpenGTM's own MCP server (opt-in `--profile mcp`), so Claude can use Boomerang as a connector.
+  # Streamable HTTP at /mcp, published on loopback only; Caddy forwards boomerang.prodtus.com/mcp.
+  # Every request needs a Boomerang MCP token (Settings in Boomerang, or POST /api/mcp/tokens).
+  mcp:
+    command: ["--http", "3101"]
+    environment:
+      OPENGTM_MCP_SSE_ALLOW_NONLOOPBACK: "true"
+      MCP_REQUIRE_AUTH: "true"
+      OPENGTM_MCP_ALLOWED_HOSTS: ${OPENGTM_MCP_ALLOWED_HOSTS:-boomerang.prodtus.com}
+    ports:
+      - "127.0.0.1:43130:3101"
+
   nginx:
     networks:
       lead_net: {}

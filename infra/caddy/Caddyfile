@@ -17,7 +17,15 @@ x3.prodtus.com {
 # Boomerang (prospecting and enrichment, OpenGTM), through the brand layer (infra/brand).
 boomerang.prodtus.com {
 	encode gzip
-	reverse_proxy 127.0.0.1:3001
+	# Boomerang's MCP server for Claude (token required on every request).
+	handle /mcp* {
+		reverse_proxy 127.0.0.1:43130 {
+			flush_interval -1
+		}
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3001
+	}
 }
 
 # Hive (automations, n8n): editor behind Hive's own login, through the brand layer.
