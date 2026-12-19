@@ -22,6 +22,7 @@
   var hideText = (me.getAttribute("data-hide-text") || "").split("|").filter(Boolean);
   var imgFrom = me.getAttribute("data-img-from");
   var imgTo = me.getAttribute("data-img-to") || "/__prodtus/logo.svg";
+  var icon = me.getAttribute("data-icon") || "/__prodtus/icon.svg";
   var redirect = (me.getAttribute("data-redirect") || "").split("|").filter(Boolean).map(function (r) { return r.split("=>"); });
   if (hideSel) {
     var st = document.createElement("style");
@@ -67,7 +68,7 @@
   function fixHead() {
     if (has(document.title)) document.title = swap(document.title);
     var links = document.querySelectorAll("link[rel~='icon'], link[rel='apple-touch-icon']");
-    for (var i = 0; i < links.length; i++) if (links[i].getAttribute("href") !== "/__prodtus/icon.svg") { links[i].setAttribute("href", "/__prodtus/icon.svg"); links[i].setAttribute("type", "image/svg+xml"); }
+    for (var i = 0; i < links.length; i++) if (links[i].getAttribute("href") !== icon) { links[i].setAttribute("href", icon); links[i].setAttribute("type", "image/svg+xml"); }
   }
   function start() {
     checkPath();
