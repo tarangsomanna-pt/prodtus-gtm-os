@@ -26,7 +26,12 @@ export const IcpRules = z.object({
   industry: z.object({ weight: z.number().min(0), ideal: List, acceptable: List }),
   geography: z.object({ weight: z.number().min(0), ideal: List, acceptable: List }),
   revenueGrowth: z.object({ weight: z.number().min(0), revenueIdealUsd: Range, revenueAcceptableUsd: Range, growthStrongPct: z.number(), growthPositivePct: z.number() }),
-  technology: z.object({ weight: z.number().min(0), ideal: List, acceptable: List }),
+  /**
+   * mode "uses" (default) rewards companies on the `ideal` tools. mode "lacks" rewards the opposite:
+   * a known stack with none of the `ideal` (category) tools is a fit, `acceptable` tools are a partial
+   * fit (light or starter tools), and any `ideal` tool is a miss.
+   */
+  technology: z.object({ weight: z.number().min(0), mode: z.enum(["uses", "lacks"]).optional(), ideal: List, acceptable: List }),
   signals: z.object({ weight: z.number().min(0), windowDays: z.number().int().positive(), categoryPoints: z.record(z.string(), z.number().min(0)) }),
   contactCoverage: z.object({ weight: z.number().min(0), titleKeywords: List, minContacts: z.number().int().positive() }),
   disqualifiers: z.object({ industries: List, countries: List, domains: List, maxEmployees: z.number().optional() }),
@@ -34,9 +39,8 @@ export const IcpRules = z.object({
 export type IcpRules = z.infer<typeof IcpRules>;
 
 /**
- * Placeholder rule set v1. The weights follow the spec; the targets (industries, countries, sizes,
- * technologies) are a first guess for a boutique GTM consultancy and must be confirmed by the owner
- * (docs/plan/open-questions.md). Override without a deploy via ICP_RULES_JSON.
+ * Rule set v1: the placeholder targets used before the owner defined the ICP. Kept so scores tagged
+ * icp-v1 stay explainable; the default is now ICP_RULES_V2.
  */
 export const ICP_RULES_V1: IcpRules = {
   version: "icp-v1",
@@ -69,9 +73,53 @@ export const ICP_RULES_V1: IcpRules = {
   disqualifiers: { industries: ["government", "gambling", "tobacco"], countries: [], domains: [], maxEmployees: 10000 },
 };
 
-/** Rules from ICP_RULES_JSON when set and valid, else the built-in v1. Invalid JSON is an error, not a silent fallback. */
+/**
+ * Rule set v2: the owner's ICP (confirmed 2026-12-19, docs/plan/open-questions.md).
+ * Niche B2B SaaS in the UAE or India, 10-30 staff, recently funded, not yet on a GTM/CRM tool.
+ * Prodtus is tool-neutral, so a company without a tool in the category is the fit, not one with it.
+ */
+export const ICP_RULES_V2: IcpRules = {
+  version: "icp-v2",
+  description: "Niche B2B SaaS in the UAE or India, 10-30 staff, recently funded, not yet using a GTM/CRM tool.",
+  minCoverage: 0.6,
+  bands: { A: 75, B: 55, C: 35 },
+  firmographic: { weight: 25, employeesIdeal: [10, 30], employeesAcceptable: [5, 50] },
+  industry: {
+    weight: 15,
+    ideal: ["saas", "b2b saas", "software", "computer software", "b2b software", "software development"],
+    acceptable: ["information technology", "it services", "internet", "technology", "fintech", "healthtech", "edtech", "hrtech", "proptech", "martech", "legaltech", "logistics technology"],
+  },
+  geography: {
+    weight: 15,
+    ideal: ["united arab emirates", "uae", "dubai", "abu dhabi", "sharjah", "india"],
+    acceptable: [],
+  },
+  revenueGrowth: { weight: 5, revenueIdealUsd: [300_000, 5_000_000], revenueAcceptableUsd: [100_000, 15_000_000], growthStrongPct: 20, growthPositivePct: 5 },
+  technology: {
+    weight: 15,
+    mode: "lacks",
+    ideal: ["hubspot", "salesforce", "zoho crm", "pipedrive", "freshsales", "apollo", "outreach", "salesloft", "clay", "marketo", "pardot", "close", "copper"],
+    acceptable: ["zoho", "freshworks", "mailchimp", "brevo", "sendinblue", "intercom"],
+  },
+  signals: {
+    weight: 20,
+    windowDays: 180,
+    categoryPoints: { funding: 16, leadership_change: 8, hiring: 6, expansion: 5, technology_change: 4, product_launch: 3, partnership: 3, intent: 8, news: 1, other: 1 },
+  },
+  contactCoverage: {
+    weight: 5,
+    titleKeywords: ["founder", "ceo", "chief executive", "cto", "chief technology", "cpo", "chief product", "head of it", "head of business", "vp", "vice president", "director"],
+    minContacts: 1,
+  },
+  disqualifiers: { industries: ["government", "gambling", "tobacco"], countries: [], domains: [], maxEmployees: 250 },
+};
+
+/** The rules used when ICP_RULES_JSON is empty. */
+export const DEFAULT_ICP_RULES = ICP_RULES_V2;
+
+/** Rules from ICP_RULES_JSON when set and valid, else the built-in default (icp-v2). Invalid JSON is an error, not a silent fallback. */
 export function icpRulesFrom(raw: string | undefined): IcpRules {
-  if (!raw || !raw.trim()) return ICP_RULES_V1;
+  if (!raw || !raw.trim()) return DEFAULT_ICP_RULES;
   const parsed = IcpRules.safeParse(JSON.parse(raw));
   if (!parsed.success) throw new Error(`ICP_RULES_JSON is invalid: ${issuesOf(parsed).slice(0, 3).join("; ")}`);
   return parsed.data;
@@ -172,7 +220,13 @@ export function scoreIcp(input: IcpInput, rules: IcpRules, now: Date): IcpResult
   const t = rules.technology;
   const tech = (input.technologies ?? []).map((x) => x.trim()).filter(Boolean);
   if (!tech.length) c.push(component("technology", "Technology", t.weight, "unknown", "Tech stack unknown"));
-  else {
+  else if (t.mode === "lacks") {
+    const has = tech.filter((x) => matches(x, t.ideal));
+    const light = tech.filter((x) => !has.includes(x) && matches(x, t.acceptable));
+    if (has.length) c.push(component("technology", "Technology", t.weight, "miss", `Already uses ${has.slice(0, 3).join(", ")}`));
+    else if (light.length) c.push(component("technology", "Technology", t.weight, "partial", `Only light tools so far (${light.slice(0, 3).join(", ")})`));
+    else c.push(component("technology", "Technology", t.weight, "met", `No tool in the category yet (stack: ${tech.slice(0, 3).join(", ")}${tech.length > 3 ? "…" : ""})`));
+  } else {
     const ideal = tech.filter((x) => matches(x, t.ideal));
     const ok = tech.filter((x) => !ideal.includes(x) && matches(x, t.acceptable));
     if (ideal.length) c.push(component("technology", "Technology", t.weight, "met", `Uses ${ideal.slice(0, 3).join(", ")}`));

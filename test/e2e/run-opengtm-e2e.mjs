@@ -119,7 +119,7 @@ const runIcp = async () => {
 const icp1 = await runIcp();
 check("ICP scoring run finishes with no failures", icp1.ok === true && icp1.result?.failed === 0, JSON.stringify(icp1.result && { scored: icp1.result.scored, unchanged: icp1.result.unchanged, bands: icp1.result.bands }));
 const [helioScored] = await companiesByDomain(d.a);
-check("Twenty holds the score, band, rule version and reasons", typeof helioScored?.prodtusIcpScore === "number" && /^[ABCD]$/.test(helioScored?.prodtusIcpBand ?? "") && helioScored?.prodtusIcpRuleVersion === "icp-v1" && /Buying signals: Recent funding, hiring signals/.test(helioScored?.prodtusIcpReasons ?? ""),
+check("Twenty holds the score, band, rule version and reasons", typeof helioScored?.prodtusIcpScore === "number" && /^[ABCD]$/.test(helioScored?.prodtusIcpBand ?? "") && helioScored?.prodtusIcpRuleVersion === "icp-v2" && /Buying signals: Recent funding, hiring signals/.test(helioScored?.prodtusIcpReasons ?? ""),
   `${helioScored?.prodtusIcpScore} ${helioScored?.prodtusIcpBand}`);
 const scoreRows = () => rows("icp_scores").then((x) => x.filter((r) => r.company_id === helio?.id));
 check("one icp_scores row with the input hash", (await scoreRows()).length === 1 && (await scoreRows())[0].input_hash.length === 32);

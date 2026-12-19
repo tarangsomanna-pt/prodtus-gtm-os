@@ -7,7 +7,7 @@ import { STALE_PROCESSING_MS } from "./idempotency";
 import { MAX_ATTEMPTS } from "./reconcile";
 import type { Row } from "./sheets";
 import type { TwentyCompany } from "./twenty";
-import { ICP_RULES_V1, type IcpRules } from "./icp";
+import { DEFAULT_ICP_RULES, type IcpRules } from "./icp";
 import { latestScores, parseIcpReasons, scoreCompanies } from "./icpScoring";
 import { DEFAULT_FOOTER, type OutboundConfig } from "./outbound";
 import { createDraft, outboundView, outreachAction, suppressionAction } from "./outboundActions";
@@ -556,7 +556,7 @@ export async function workbenchAction(deps: ProcessDeps, raw: unknown, ctx: { no
         break;
       case "icp.rescore":
         entityType = "company";
-        reply = await rescore(deps, req, ctx.icpRules ?? ICP_RULES_V1, clock);
+        reply = await rescore(deps, req, ctx.icpRules ?? DEFAULT_ICP_RULES, clock);
         break;
       case "outreach.draft":
         entityType = "company";

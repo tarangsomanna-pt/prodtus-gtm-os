@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_ICP_RULES,
   ICP_RULES_V1,
+  ICP_RULES_V2,
   OpenGtmClient,
   STATE_TABS,
   SheetsClient,
@@ -109,10 +111,59 @@ describe("ICP scoring", () => {
   });
 
   it("rules can be replaced with validated JSON; bad JSON is an error, not a silent fallback", () => {
-    expect(icpRulesFrom(undefined)).toBe(ICP_RULES_V1);
+    expect(icpRulesFrom(undefined)).toBe(DEFAULT_ICP_RULES);
+    expect(icpRulesFrom("  ")).toBe(ICP_RULES_V2);
     expect(icpRulesFrom(JSON.stringify({ ...ICP_RULES_V1, version: "custom-1" })).version).toBe("custom-1");
     expect(() => icpRulesFrom(JSON.stringify({ ...ICP_RULES_V1, bands: { A: 1 } }))).toThrow(/ICP_RULES_JSON is invalid/);
     expect(() => icpRulesFrom(JSON.stringify({ ...ICP_RULES_V1, extra: 1 }))).toThrow(/invalid/);
+  });
+
+  describe("owner ICP (icp-v2)", () => {
+    // Synthetic: a 22-person B2B SaaS in Dubai, funded 2 months ago, no CRM yet, CEO reachable.
+    const fit: IcpInput = {
+      domain: "ledgerly.example",
+      employees: 22,
+      industry: "B2B SaaS",
+      country: "United Arab Emirates",
+      revenueUsd: 1_200_000,
+      growthPct: 30,
+      technologies: ["Google Workspace", "Slack", "Stripe"],
+      signals: [{ category: "funding", observedAt: daysAgo(60), confidence: 1 }, { category: "leadership_change", observedAt: daysAgo(20), confidence: 0.8 }],
+      contacts: [{ title: "Co-Founder & CEO", hasEmail: true }],
+    };
+
+    it("scores a funded 10-30 person SaaS in the UAE with no GTM tool as A", () => {
+      const r = scoreIcp(fit, ICP_RULES_V2, NOW);
+      expect(r.band).toBe("A");
+      expect(r.ruleVersion).toBe("icp-v2");
+      expect(r.reasons.join("\n")).toMatch(/Technology: No tool in the category yet/);
+      expect(r.reasons.join("\n")).toMatch(/Geography: Based in United Arab Emirates, a core market/);
+      expect(scoreIcp({ ...fit, country: "India" }, ICP_RULES_V2, NOW).band).toBe("A");
+    });
+
+    it("treats an existing CRM as a miss and starter tools as partial (Prodtus is tool-neutral)", () => {
+      const tech = (t: string[]) => scoreIcp({ ...fit, technologies: t }, ICP_RULES_V2, NOW).components.find((c) => c.key === "technology")!;
+      expect(tech(["HubSpot", "Slack"])).toMatchObject({ status: "miss", reason: "Already uses HubSpot" });
+      expect(tech(["Mailchimp"]).status).toBe("partial");
+      expect(tech([]).status).toBe("unknown");
+    });
+
+    it("drops the UK and other markets, and sizes outside 5-50 staff", () => {
+      const r = scoreIcp({ ...fit, country: "United Kingdom" }, ICP_RULES_V2, NOW);
+      expect(r.components.find((c) => c.key === "geography")!.status).toBe("miss");
+      expect(scoreIcp({ ...fit, employees: 40 }, ICP_RULES_V2, NOW).components.find((c) => c.key === "firmographic")!.status).toBe("partial");
+      expect(scoreIcp({ ...fit, employees: 120 }, ICP_RULES_V2, NOW).components.find((c) => c.key === "firmographic")!.status).toBe("miss");
+      expect(scoreIcp({ ...fit, employees: 400 }, ICP_RULES_V2, NOW).band).toBe("disqualified");
+    });
+
+    it("counts a funding round from the last six months and the owner's decision-maker titles", () => {
+      const sig = (days: number) => scoreIcp({ ...fit, signals: [{ category: "funding", observedAt: daysAgo(days), confidence: 1 }] }, ICP_RULES_V2, NOW).components.find((c) => c.key === "signals")!;
+      expect(sig(150).status).toBe("met");
+      expect(sig(200).status).toBe("miss");
+      const cov = (title: string) => scoreIcp({ ...fit, contacts: [{ title, hasEmail: true }] }, ICP_RULES_V2, NOW).components.find((c) => c.key === "contact_coverage")!.status;
+      for (const t of ["CTO", "Chief Product Officer", "Head of IT", "Head of Business Development", "VP Engineering", "Director of Operations"]) expect(cov(t)).toBe("met");
+      expect(cov("Account Executive")).toBe("partial");
+    });
   });
 
   it("parses money and percentages without guessing", () => {
@@ -247,7 +298,7 @@ describe("ICP and signals end to end (fakes)", () => {
     await w.sync();
     const company = [...w.tw.companies.values()][0];
     const act = (action: string, entity_ref: string, payload = {}, request_id = randomUUID()) =>
-      workbenchAction(w.deps, { request_id, actor: "ops@example.com", action, entity_ref, payload }, { now: () => NOW });
+      workbenchAction(w.deps, { request_id, actor: "ops@example.com", action, entity_ref, payload }, { now: () => NOW, icpRules: ICP_RULES_V1 });
     const rid = randomUUID();
     const a = await act("icp.rescore", company.id, {}, rid);
     expect(a).toMatchObject({ ok: true, status: "done" });

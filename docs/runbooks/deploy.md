@@ -11,9 +11,9 @@ One Linux VM with Docker runs Twenty, n8n and Appsmith; OpenGTM runs as its own 
 - A reverse proxy with TLS in front (Caddy is simplest). Example `Caddyfile`:
 
 ```
-crm.example.com        { reverse_proxy 127.0.0.1:3020 }
-workbench.example.com  { reverse_proxy 127.0.0.1:8080 }
-hooks.example.com {
+crm.prodtus.com        { reverse_proxy 127.0.0.1:3020 }
+gtm.prodtus.com        { reverse_proxy 127.0.0.1:8080 }
+hooks.prodtus.com {
   # Only the webhook paths are public. The n8n editor is not.
   @hooks path /webhook/prodtus/gsheets-intake-v1 /webhook/prodtus/provider-events-v1
   handle @hooks { reverse_proxy 127.0.0.1:5678 }
@@ -27,7 +27,8 @@ n8n inside the Docker network (`http://n8n:5678`), so the workbench webhooks nee
 ## 2. Configuration
 1. `git clone` the repo on the host, `cp .env.example .env`, fill in every value (see comments).
    Generate secrets with `openssl rand -hex 32`. `chmod 600 .env`.
-2. Set `N8N_WEBHOOK_URL=https://hooks.example.com/`, `TWENTY_PUBLIC_URL=https://crm.example.com`.
+2. Set `N8N_WEBHOOK_URL=https://hooks.prodtus.com/`, `TWENTY_PUBLIC_URL=https://crm.prodtus.com`.
+   The hostnames are suggestions on the owner's domain (prodtus.com); each needs a DNS A record to the VM.
 3. Google: follow [google-setup.md](google-setup.md) (service account, two spreadsheets shared with
    it, Apps Script relay). Never set `GOOGLE_SHEETS_BASE_URL` or `GOOGLE_ACCESS_TOKEN` in production:
    those are for the local emulator.
@@ -35,6 +36,7 @@ n8n inside the Docker network (`http://n8n:5678`), so the workbench webhooks nee
 
 ## 3. Start
 ```bash
+npm ci && npm run build               # packages/core/dist goes into the n8n image; skip it and the image ships stale logic
 docker compose build n8n
 docker compose --profile ui up -d
 node scripts/setup-twenty.mjs          # custom fields (admin API key), then TWENTY_CUSTOM_FIELDS_READY=true

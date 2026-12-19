@@ -18,10 +18,10 @@ Editing an approved message sends it back to draft. Cancelled messages are never
 |---|---|
 | `OUTBOUND_PROVIDER` | `brevo` |
 | `BREVO_API_KEY` | API key from Brevo → SMTP & API (keep it only in the n8n env) |
-| `OUTBOUND_FROM_EMAIL`, `OUTBOUND_FROM_NAME` | A sender on a domain authenticated in Brevo (SPF/DKIM/DMARC) |
+| `OUTBOUND_FROM_EMAIL`, `OUTBOUND_FROM_NAME` | A sender on a domain authenticated in Brevo (SPF/DKIM/DMARC). Owner's domain is prodtus.com; a sending subdomain (for example `hello@mail.prodtus.com`) keeps cold-email reputation away from the main mailbox domain |
 | `OUTBOUND_REPLY_TO` | Optional |
 | `OUTBOUND_FOOTER` | Optional opt-out line; default asks them to reply "unsubscribe" |
-| `OUTBOUND_PITCH` | Optional sentence used by the draft template |
+| `OUTBOUND_PITCH` | Optional sentence used by the draft template. Default: the owner's positioning (tool-neutral, no vendor commissions), `DEFAULT_PITCH` in `packages/core/src/outbound.ts` |
 | `OUTBOUND_SENDING_ENABLED` | `true` to allow sends. Default off |
 | `OUTBOUND_REQUIRE_SECOND_APPROVER` | `true` to forbid self-approval |
 | `PROVIDER_WEBHOOK_TOKEN` | 24+ random characters (`openssl rand -hex 24`) |

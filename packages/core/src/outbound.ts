@@ -125,6 +125,9 @@ export function buildBrief(c: TwentyCompany, person: TwentyPerson | undefined, s
   };
 }
 
+/** Owner's positioning (2026-12-19): tool-neutral, no ties to tool vendors. Override with OUTBOUND_PITCH. */
+export const DEFAULT_PITCH = "Prodtus is tool-neutral: we help B2B SaaS teams pick and set up the go-to-market tools that fit them, and we take no commissions or referral fees from any vendor.";
+
 /** Plain template draft from the brief. Square-bracket placeholders must be replaced before submitting. */
 export function draftFromBrief(b: Brief, cfg: Pick<OutboundConfig, "pitch">): { subject: string; body: string } {
   const first = (b.contact?.name ?? "").split(" ")[0] || "there";
@@ -135,7 +138,7 @@ export function draftFromBrief(b: Brief, cfg: Pick<OutboundConfig, "pitch">): { 
     : tech
       ? `I noticed ${b.company.name} runs on ${tech}.`
       : `[One sentence on why you are writing to ${b.company.name} now]`;
-  const pitch = cfg.pitch?.trim() || "[One sentence on how Prodtus helps teams like yours]";
+  const pitch = cfg.pitch?.trim() || DEFAULT_PITCH;
   return {
     subject: top ? `${b.company.name}: ${top.category.replace(/_/g, " ")} and your go-to-market` : `A question about ${b.company.name}'s go-to-market`,
     body: `Hi ${first},\n\n${hook}\n\n${pitch}\n\nWould a 20-minute call next week be useful?\n\n[Your name]`,

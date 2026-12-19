@@ -46,7 +46,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// icp_scoring_v1: score every account against the versioned ICP rules (ICP_RULES_JSON or built-in v1),\n// append changed scores to the State sheet and write them to Twenty. Logic lives in @prodtus/core.\nconst core = require('@prodtus/core');\nreturn [{ json: await core.runIcpScoring($env, { executionId: $execution.id, trigger: 'schedule' }) }];\n"
+        "jsCode": "// icp_scoring_v1: score every account against the versioned ICP rules (ICP_RULES_JSON or built-in default, icp-v2),\n// append changed scores to the State sheet and write them to Twenty. Logic lives in @prodtus/core.\nconst core = require('@prodtus/core');\nreturn [{ json: await core.runIcpScoring($env, { executionId: $execution.id, trigger: 'schedule' }) }];\n"
       }
     }
   ],

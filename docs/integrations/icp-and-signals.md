@@ -23,7 +23,13 @@ or a list of them, and a `signals` column may hold a JSON list with a `category`
 "no", "none", "n/a" and empty cells are ignored. Future dates are clamped to today.
 
 ## Changing the rules
-Copy `ICP_RULES_V1` from `packages/core/src/icp.ts` into JSON, change targets or weights, bump
+The default is `ICP_RULES_V2` (`icp-v2`): UAE and India, 10-30 staff (5-50 acceptable, over 250
+disqualified), niche B2B SaaS, funding in the last 180 days, and no GTM/CRM tool yet
+(`technology.mode: "lacks"`: HubSpot, Salesforce, Zoho CRM, Pipedrive and similar count against a
+company; Mailchimp-style starter tools are partial). Decision-makers: founder, CEO, CTO, CPO, head of
+IT, head of business, VP, director.
+
+To change it, copy `ICP_RULES_V2` from `packages/core/src/icp.ts` into JSON, change targets or weights, bump
 `version`, and set `ICP_RULES_JSON` on the n8n container. Every account is rescored at the next
 hourly run because the version is part of the input hash. Bad JSON makes the run fail visibly in the
 Workflow centre.

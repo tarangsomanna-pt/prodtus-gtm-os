@@ -15,7 +15,7 @@ reasons and no rule version, so it can't meet "explain why".
   coverage; below 60% coverage the band is `insufficient_data`, not a low letter. Bands: A ≥ 75,
   B ≥ 55, C ≥ 35, else D. Disqualifiers give the band `disqualified` and keep the score visible.
   Suppression (State `suppression` tab) gives `suppressed`.
-- **Rules are data.** Built-in `icp-v1` (placeholder targets) or `ICP_RULES_JSON`, validated
+- **Rules are data.** Built-in `icp-v2` (the owner's ICP, 2026-12-19; `icp-v1` held placeholder targets) or `ICP_RULES_JSON`, validated
   strictly; invalid JSON fails the run instead of silently using defaults. The rule version is stored
   with every score.
 - **Inputs come from Twenty**, the system of record: employees, industry, HQ country (Twenty address,
@@ -42,3 +42,12 @@ reasons and no rule version, so it can't meet "explain why".
 - Companies entered only through the intake sheet get `insufficient_data` until enriched. That is
   intended: they have not been researched.
 - Contact coverage needs one people read per run (paged, 60 per call); fine below a few thousand.
+
+## Update 2026-12-19: owner's ICP (icp-v2)
+The owner defined the ICP: niche B2B SaaS in the UAE or India, 10-30 staff, recently funded, and not
+yet using a tool in the GTM/CRM category. Because Prodtus is tool-neutral and sells the choice and
+setup of such tools, the technology component gained `mode: "lacks"`: a known stack with no category
+tool is a fit, starter tools are partial, an existing CRM/GTM platform is a miss. Geography weight
+rose to 15 and revenue fell to 5 (revenue is rarely known for companies this small). The signal
+window is 180 days so a funding round from the last six months counts; funding is worth 16 of 20.
+Decision-maker titles follow the owner's list. `icp-v1` stays in code so old scores remain readable.
