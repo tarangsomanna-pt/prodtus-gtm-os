@@ -21,17 +21,3 @@ boomerang.prodtus.com {
 hive.prodtus.com {
 	reverse_proxy 127.0.0.1:5678
 }
-
-# Old names: permanent redirects until the old DNS records are removed.
-gtm.prodtus.com {
-	redir https://one.prodtus.com{uri} permanent
-}
-crm.prodtus.com {
-	redir https://x3.prodtus.com{uri} permanent
-}
-opengtm.prodtus.com {
-	redir https://boomerang.prodtus.com{uri} permanent
-}
-hooks.prodtus.com {
-	redir https://hive.prodtus.com{uri} 308
-}
