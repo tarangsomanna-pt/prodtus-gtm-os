@@ -8,7 +8,8 @@
   var PAGES = [
     { id: "overview", label: "Overview", appsmith: "Overview", icon: "home" },
     { id: "prospects", label: "Prospecting queue", appsmith: "Prospecting queue", icon: "inbox" },
-    { id: "accounts", label: "Accounts", appsmith: "Accounts", icon: "building" },
+    { id: "accounts", label: "Companies", appsmith: "Companies", icon: "building" },
+    { id: "contacts", label: "Contacts", appsmith: "Contacts", icon: "users" },
     { id: "signals", label: "Signals", appsmith: "Signals", icon: "radio" },
     { id: "outbound", label: "Outbound", appsmith: "Outbound", icon: "send" },
     { id: "workflows", label: "Workflow centre", appsmith: "Workflow centre", icon: "flow" },
@@ -27,6 +28,9 @@
     building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/>',
     radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5M19.1 4.9C23 8.8 23 15.1 19.1 19"/><circle cx="12" cy="12" r="2"/>',
     send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    plus: '<path d="M5 12h14M12 5v14"/>',
     flow: '<rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/>',
   };
   function icon(name) {
@@ -142,11 +146,11 @@
     var s = STATES[key] || ["muted", "info", key || "—"];
     return h("span", { class: "pt-status pt-status--" + s[0] }, icon(s[1]), label || s[2]);
   }
-  var SOURCES = { google_sheets: "Sheets intake", opengtm: "Boomerang" };
+  var SOURCES = { google_sheets: "Sheets intake", opengtm: "Boomerang", prodtus_one: "Prodtus One" };
 
   // ── state ──
   var model = {};
-  var ui = { params: {}, selected: null, pending: null, toast: null, confirm: null, lastY: 200 };
+  var ui = { params: {}, selected: null, pending: null, toast: null, confirm: null, lastY: 200, form: null, notes: {}, searchQ: "", searchFor: "global", searchSent: "" };
   document.addEventListener("click", function (e) { if (e.isTrusted || e.pageY) ui.lastY = e.pageY || ui.lastY; }, true);
   function nearClick(offset) { return "top:" + Math.max(16, ui.lastY + offset) + "px"; }
   var root;
@@ -191,6 +195,7 @@
       ui.toast = { ok: !!a.ok, text: a.message || (a.ok ? "Done." : "Something went wrong.") };
       var done = ui.pending;
       ui.pending = null;
+      afterCrmAction(done.action, a);
       if (a.ok && done.action === "outreach.draft" && a.result && a.result.outreach_id) {
         trigger("onNavigate", { page: "Outbound", query: { status: "drafts", id: a.result.outreach_id } });
       }
@@ -210,14 +215,26 @@
     else if (data && data.ok === false) main.appendChild(errorBox(data.message || "This view could not load."));
     else if (!data) main.appendChild(errorBox("No data yet. If this stays, the workbench API datasource may be missing its key (see docs/runbooks/appsmith.md)."));
     else main.appendChild(VIEWS[page()](data));
-    var shell = h("div", { class: "wb pt-root" }, sidebar(), h("div", { class: "wb-content" }, main), toast(), confirmBox(), aboutBox());
+    var shell = h("div", { class: "wb pt-root" }, sidebar(), h("div", { class: "wb-content" }, main), toast(), confirmBox(), aboutBox(), createBox());
+    // Re-rendering replaces the DOM: keep the caret where the person is typing.
+    var ae = document.activeElement;
+    var fid = ae && ae.id;
+    var sel = fid && typeof ae.selectionStart === "number" ? [ae.selectionStart, ae.selectionEnd] : null;
     root.replaceChildren(shell);
+    if (fid) {
+      var el = document.getElementById(fid);
+      if (el && el !== document.activeElement) {
+        el.focus();
+        try { if (sel) el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* not a text field */ }
+      }
+    }
   }
 
   function sidebar() {
     return h("aside", { class: "wb-side" },
       h("a", { class: "wb-logo", href: "#main", "aria-label": "prodtus workbench, skip to content" },
         h("span", { class: "wb-logo__mark" }, h("img", { src: LOGO_SRC, alt: "prodtus" })), h("span", {}, "Prodtus One")),
+      searchBox(),
       h("nav", { class: "wb-nav", "aria-label": "Workbench pages" },
         PAGES.map(function (p) {
           return h("button", { type: "button", "aria-current": p.id === page() ? "page" : null, onclick: function () { nav(p.id); } }, icon(p.icon), h("span", {}, p.label));
@@ -466,10 +483,11 @@
       { label: "ICP", cell: function (c) { return c.icpBand ? h("span", { class: "wb-nowrap" }, status("band_" + c.icpBand), /^[ABCD]$/.test(c.icpBand) && c.icpScore !== null ? h("span", { class: "wb-meta" }, " " + c.icpScore) : null) : h("span", { class: "wb-meta" }, "Not scored"); } },
       { label: "Last sync", cell: function (c) { return c.lastSyncAt ? [when(c.lastSyncAt), h("div", { class: "wb-cell-sub" }, SOURCES[c.lastSyncSource] || c.lastSyncSource)] : h("span", { class: "wb-meta" }, "Not synced by Prodtus"); } },
       { label: "Conflicts", num: true, cell: function (c) { return c.openConflicts ? status("open", String(c.openConflicts)) : "0"; } },
-    ], d.items, { caption: "Accounts", onRow: function (c) { loadDetail(c.id); }, selected: function (c) { return c.id === ui.selected; } })
+    ], d.items, { caption: "Companies", onRow: function (c) { loadDetail(c.id); }, selected: function (c) { return c.id === ui.selected; } })
       : empty("No accounts found", p.search ? "Nothing in X3 matches that search." : "X3 has no companies yet.");
     return h("div", {},
-      head("X3 CRM", "Accounts", "Companies in X3 with where their data came from. Select one to see its contacts, provenance and history."),
+      head("X3 CRM", "Companies", "Every company in X3. Select one to edit it, add notes and contacts, and see where its data came from.",
+        btn("Add company", function () { startCreate("company", d.createFields); }, "primary")),
       h("div", { class: "wb-filters", role: "search" }, h("label", { class: "pt-field", for: "q" }, "Search", search),
         btn("Search", function () { load({ search: search.value }); })),
       h("div", { class: "wb-split" },
@@ -488,36 +506,43 @@
     if (!d.found) return h("aside", { class: "wb-panel" }, empty("Not found", d.message));
     var c = d.company;
     return h("aside", { class: "wb-panel", "aria-labelledby": "acc-h" },
-      h("p", { class: "wb-overline" }, "Account"),
+      h("p", { class: "wb-overline" }, "Company"),
       h("h2", { class: "wb-h2", id: "acc-h" }, c.name || c.domain),
       h("div", { class: "wb-actions", style: "margin-bottom:20px" },
+        d.fields ? btn("Edit", editing("company", c.id) ? null : function () { startEdit("company", c.id, d.fields); }) : null,
         btn("Rescore ICP", function () { act("icp.rescore", c.id, {}); }),
-        safeUrl(c.url) ? h("a", { class: "pt-btn pt-btn--secondary wb-btn-sm", href: c.url, target: "_blank", rel: "noopener noreferrer" }, "Open in X3", h("span", { class: "sr-only" }, " (opens in a new tab)")) : null),
-      h("dl", { class: "wb-dl" },
+        x3Button(c.url)),
+      editing("company", c.id) ? editForm() : h("dl", { class: "wb-dl" },
         h("dt", {}, "Website"), h("dd", {}, c.domain || "—"),
         h("dt", {}, "Industry"), h("dd", {}, c.industry || "—"),
         h("dt", {}, "Employees"), h("dd", {}, c.employees === null ? "—" : fmtNum(c.employees)),
         h("dt", {}, "ICP score"), h("dd", {}, d.icp ? icpLine(d.icp) : "Not scored yet"),
         h("dt", {}, "Source"), h("dd", {}, c.source ? (SOURCES[c.source] || c.source) + (c.sourceRef ? " · " + c.sourceRef : "") : "Entered in X3"),
-        h("dt", {}, "Last enriched"), h("dd", {}, c.lastEnrichedAt ? when(c.lastEnrichedAt) : "—")),
+        h("dt", {}, "Last enriched"), h("dd", {}, c.lastEnrichedAt ? when(c.lastEnrichedAt) : "—"),
+        fieldValue(d.fields, "prodtusHqCountry") ? [h("dt", {}, "HQ country"), h("dd", {}, fieldValue(d.fields, "prodtusHqCountry"))] : null,
+        fieldValue(d.fields, "linkedin") ? [h("dt", {}, "LinkedIn"), h("dd", {}, extLink(fieldValue(d.fields, "linkedin"), "Profile"))] : null,
+        fieldValue(d.fields, "prodtusDescription") ? [h("dt", {}, "Description"), h("dd", { class: "wb-prewrap" }, fieldValue(d.fields, "prodtusDescription"))] : null),
       d.icp && d.icp.reasons && d.icp.reasons.length ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Why this score"),
         h("ul", { class: "wb-list" }, d.icp.reasons.map(function (r) {
           var m = /^(.*) \(([\d.]+)\/(\d+)\)$/.exec(String(r));
           return h("li", {}, h("span", {}, m ? m[1] : String(r)), m ? h("span", { class: "wb-cell-main wb-nowrap" }, m[2] + " / " + m[3]) : null);
         })),
         h("p", { class: "wb-meta" }, "Rules " + d.icp.ruleVersion + (d.icp.coverage !== null ? " · " + Math.round(d.icp.coverage * 100) + "% of the score has data" : "") + " · scored ", when(d.icp.scoredAt))) : null,
-      h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Contacts (" + d.people.length + ")"),
+      h("div", { class: "wb-section" },
+        h("div", { class: "wb-section__head" }, h("h3", { class: "wb-h3" }, "Contacts (" + d.people.length + ")"),
+          btn("Add contact", function () { startCreate("person", personCreateFields, { companyId: c.id }, c.name || c.domain); })),
         d.people.length ? h("ul", { class: "wb-list" }, d.people.map(function (p) {
           return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, p.name || p.email), h("div", { class: "wb-cell-sub" }, [p.title, p.email].filter(Boolean).join(" · "))),
-            h("div", { class: "wb-actions" }, p.email ? btn("Draft email", function () { act("outreach.draft", c.id, { person_id: p.id }); }) : null, extLink(p.url, "Open")));
+            h("div", { class: "wb-actions" }, p.email ? btn("Draft email", function () { act("outreach.draft", c.id, { person_id: p.id }); }) : null, btn("View", function () { openRecord("contact", p.id); })));
         })) : h("p", { class: "wb-meta" }, "No contacts linked.")),
+      notesSection("company", c.id, d.notes),
       d.signals && d.signals.length ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Latest signals"),
         h("ul", { class: "wb-list" }, d.signals.slice(0, 5).map(function (s) {
           return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, s.title), h("div", { class: "wb-cell-sub" }, s.category + " · ", when(s.observedAt))), s.url ? extLink(s.url, "Source") : null);
         }))) : null,
       h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Where the data came from"),
         d.provenance.length ? h("ul", { class: "wb-list" }, d.provenance.slice(0, 12).map(function (r) {
-          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, r.field), h("div", { class: "wb-cell-sub" }, (SOURCES[r.source] || r.source) + " · " + (r.sourceRef || ""))), when(r.writtenAt));
+          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, fieldLabel(r.field)), h("div", { class: "wb-cell-sub" }, (SOURCES[r.source] || r.source) + " · " + (r.sourceRef || ""))), when(r.writtenAt));
         })) : h("p", { class: "wb-meta" }, "No fields written by Prodtus syncs.")),
       d.conflicts.length ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Conflicts"), conflictList(d.conflicts, true)) : null,
       h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Linked source records"),
@@ -525,6 +550,258 @@
           return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, SOURCES[s.system] || s.system), h("div", { class: "wb-mono" }, s.id)), h("span", { class: "wb-meta" }, "matched by " + s.matchRule));
         })) : h("p", { class: "wb-meta" }, "None.")));
   }
+  // ── CRM editing (master workbench M1): forms, notes, contacts, global search ──
+  var personCreateFields = [
+    { key: "firstName", label: "First name", type: "text", required: true },
+    { key: "lastName", label: "Last name", type: "text" },
+    { key: "email", label: "Email", type: "email", required: true },
+    { key: "phone", label: "Phone", type: "phone" },
+    { key: "jobTitle", label: "Job title", type: "text" },
+    { key: "city", label: "City", type: "text" },
+    { key: "linkedin", label: "LinkedIn", type: "url" },
+    { key: "companyId", label: "Company", type: "company" },
+  ];
+  var FIELD_LABELS = { firstName: "First name", lastName: "Last name", jobTitle: "Job title", companyId: "Company", prodtusHqCountry: "HQ country", prodtusDescription: "Description", linkedin: "LinkedIn", linkedinUrl: "LinkedIn", website: "Website", employees: "Employees", industry: "Industry", email: "Email", phone: "Phone", city: "City", name: "Name" };
+  function fieldLabel(k) { return FIELD_LABELS[k] || k; }
+  var KIND_PAGE = { company: "accounts", contact: "contacts", person: "contacts" };
+  function fieldValue(fields, key) {
+    var f = (fields || []).filter(function (x) { return x.key === key; })[0];
+    return f ? f.value : "";
+  }
+  function x3Button(url) {
+    return safeUrl(url) ? h("a", { class: "pt-btn pt-btn--secondary wb-btn-sm", href: url, target: "_blank", rel: "noopener noreferrer" }, "Open in X3", h("span", { class: "sr-only" }, " (opens in a new tab)")) : null;
+  }
+  function openRecord(kind, id) {
+    var target = KIND_PAGE[kind];
+    ui.searchQ = "";
+    if (searchInput) searchInput.value = "";
+    if (page() === target) { ui.form = null; loadDetail(id); return; }
+    var p = PAGES.filter(function (x) { return x.id === target; })[0];
+    trigger("onNavigate", { page: p.appsmith, query: { id: id } });
+  }
+  function editing(kind, id) {
+    return ui.form && ui.form.mode === "edit" && ui.form.kind === kind && ui.form.id === id;
+  }
+  function valuesOf(fields) {
+    var v = {};
+    fields.forEach(function (f) { v[f.key] = f.value || ""; });
+    return v;
+  }
+  function startEdit(kind, id, fields, companyLabel) {
+    ui.form = { mode: "edit", kind: kind, id: id, fields: fields, values: valuesOf(fields), companyLabel: companyLabel || "" };
+    render();
+  }
+  function startCreate(kind, fields, preset, companyLabel) {
+    var list = (fields || []).map(function (f) { return { key: f.key, label: f.label, type: f.type, required: f.required, value: "" }; });
+    ui.form = { mode: "create", kind: kind, fields: list, values: Object.assign(valuesOf(list), preset || {}), companyLabel: companyLabel || "" };
+    render();
+    setTimeout(function () { var el = document.getElementById("f-" + (list[0] && list[0].key)); if (el) el.focus(); }, 0);
+  }
+  function saveForm() {
+    var f = ui.form;
+    var clean = function (k) { return String(f.values[k] == null ? "" : f.values[k]).trim(); };
+    if (f.mode === "edit") {
+      var changes = {};
+      f.fields.forEach(function (x) { if (clean(x.key) !== (x.value || "")) changes[x.key] = { from: x.value || "", to: clean(x.key) }; });
+      if (!Object.keys(changes).length) { ui.form = null; render(); return; }
+      act(f.kind === "company" ? "company.update" : "contact.update", f.id, { changes: changes });
+    } else {
+      var form = {};
+      f.fields.forEach(function (x) { if (clean(x.key)) form[x.key] = clean(x.key); });
+      act(f.kind === "company" ? "company.create" : "contact.create", "new", { form: form });
+    }
+  }
+  function afterCrmAction(action, a) {
+    if (!/^(company|contact)\.(update|create)$/.test(action) && action !== "note.create") return;
+    var kind = action.indexOf("company") === 0 ? "company" : "contact";
+    if (action === "note.create") {
+      if (a.ok) Object.keys(ui.notes).forEach(function (k) { if (ui.notes[k] === ui.noteSent) ui.notes[k] = ""; });
+      return;
+    }
+    if (a.ok) {
+      ui.form = null;
+      if (/create$/.test(action) && a.result && a.result.id) openRecord(kind, a.result.id);
+    } else if (a.result && a.result.existingId) {
+      ui.form = null;
+      openRecord(kind, a.result.existingId);
+    } else if (a.result && a.result.stale) {
+      ui.form = null; // the detail reloads with what X3 holds now
+    }
+  }
+  function formField(f) {
+    var id = "f-" + f.key;
+    var v = ui.form.values[f.key] == null ? "" : String(ui.form.values[f.key]);
+    if (f.type === "company") return companyPicker(f);
+    var input = f.type === "longtext"
+      ? h("textarea", { id: id, rows: "4" })
+      : h("input", { id: id, type: f.type === "email" ? "email" : f.type === "number" ? "number" : f.type === "url" ? "url" : f.type === "phone" ? "tel" : "text", min: f.type === "number" ? "0" : null, required: f.required || null, autocomplete: "off" });
+    input.value = v;
+    input.addEventListener("input", function () { ui.form.values[f.key] = input.value; });
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter" && f.type !== "longtext") { e.preventDefault(); saveForm(); } });
+    return h("label", { class: "pt-field", for: id }, h("span", {}, f.label, f.required ? h("span", { class: "wb-req", "aria-hidden": "true" }, " *") : null), input);
+  }
+  function companyPicker(f) {
+    var cur = ui.form.values[f.key];
+    var q = h("input", { id: "f-company-q", type: "search", placeholder: cur ? "Search to change the company" : "Search companies", autocomplete: "off", "aria-label": "Search companies" });
+    q.value = ui.searchFor === "picker" ? ui.searchQ : "";
+    q.addEventListener("input", function () { ui.searchFor = "picker"; ui.searchQ = q.value; queueSearch(); });
+    var res = ui.searchFor === "picker" ? searchResults(function (r) { return r.type === "company"; }, function (r) {
+      ui.form.values[f.key] = r.id;
+      ui.form.companyLabel = r.label;
+      ui.searchQ = "";
+      render();
+    }) : null;
+    return h("div", { class: "pt-field wb-picker" },
+      h("span", {}, f.label),
+      cur ? h("div", { class: "wb-picker__current" }, h("span", {}, ui.form.companyLabel || "Linked company"),
+        h("button", { type: "button", class: "wb-linkbtn", onclick: function () { ui.form.values[f.key] = ""; ui.form.companyLabel = ""; render(); } }, "Remove")) : null,
+      q, res);
+  }
+  function editForm() {
+    var f = ui.form;
+    return h("form", { class: "wb-form", onsubmit: function (e) { e.preventDefault(); saveForm(); }, "aria-label": "Edit " + (f.kind === "company" ? "company" : "contact") },
+      f.fields.map(formField),
+      h("p", { class: "wb-meta" }, f.mode === "create" ? "Saved straight to X3 and checked before it shows here." : "Saving writes to X3. If someone else changed a field since you opened this, nothing is saved and you see their value."),
+      h("div", { class: "wb-actions" },
+        h("button", { class: "pt-btn pt-btn--primary wb-btn-sm", type: "submit", disabled: busy() || null }, f.mode === "create" ? "Add to X3" : "Save"),
+        h("button", { class: "pt-btn pt-btn--secondary wb-btn-sm", type: "button", onclick: function () { ui.form = null; ui.searchFor = "global"; render(); } }, "Cancel")));
+  }
+  function createBox() {
+    if (!ui.form || ui.form.mode !== "create") return null;
+    var close = function () { ui.form = null; ui.searchFor = "global"; render(); };
+    return h("div", { class: "wb-modal-back", onkeydown: function (e) { if (e.key === "Escape") close(); } },
+      h("div", { class: "wb-modal wb-modal--form", style: "margin-" + nearClick(-80), role: "dialog", "aria-modal": "true", "aria-labelledby": "wb-create-title" },
+        h("h2", { class: "wb-h2", id: "wb-create-title" }, ui.form.kind === "company" ? "Add a company" : "Add a contact"),
+        h("p", {}, ui.form.kind === "company" ? "The website is the company's identity: if X3 already has it, you are taken to that company instead." : "The email is the contact's identity: if X3 already has it, you are taken to that contact instead."),
+        editForm()));
+  }
+  function noteFooter(body) {
+    var m = /\n*_Added in Prodtus One by ([^_\n]+)_\s*$/.exec(body || "");
+    return m ? { text: body.slice(0, m.index), by: m[1] } : { text: body || "", by: "" };
+  }
+  function notesSection(kind, id, notes) {
+    var key = kind + ":" + id;
+    var ta = h("textarea", { id: "note-" + id, rows: "3", placeholder: "Call notes, next steps, context…" });
+    ta.value = ui.notes[key] || "";
+    ta.addEventListener("input", function () { ui.notes[key] = ta.value; });
+    return h("div", { class: "wb-section" },
+      h("h3", { class: "wb-h3" }, "Notes" + (notes ? " (" + notes.length + ")" : "")),
+      h("label", { class: "pt-field", for: ta.id }, h("span", { class: "sr-only" }, "New note"), ta),
+      h("div", { class: "wb-actions", style: "margin:8px 0 16px" }, btn("Add note", function () {
+        var b = (ui.notes[key] || "").trim();
+        if (!b) return;
+        ui.noteSent = ui.notes[key];
+        act("note.create", key, { body: b });
+      }, "primary")),
+      notes === null ? h("p", { class: "wb-meta" }, "Notes could not be loaded from X3 just now.")
+        : notes.length ? h("ul", { class: "wb-notes" }, notes.map(function (n) {
+          var f = noteFooter(n.body);
+          return h("li", {}, h("div", { class: "wb-note__head" }, h("strong", {}, n.title || "Note"), h("span", { class: "wb-meta" }, f.by ? f.by + " · " : "", when(n.createdAt))),
+            h("p", { class: "wb-prewrap" }, f.text));
+        })) : h("p", { class: "wb-meta" }, "No notes yet."));
+  }
+
+  // Global search in the sidebar; the company picker in forms reuses it.
+  var searchInput = null;
+  var searchTimer = null;
+  function queueSearch() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () {
+      var q = (ui.searchQ || "").trim();
+      if (q.length >= 2 && q !== ui.searchSent) { ui.searchSent = q; trigger("onSearch", { params: { q: q } }); }
+      render();
+    }, 250);
+  }
+  function searchResults(filter, pick) {
+    var q = (ui.searchQ || "").trim();
+    if (q.length < 2) return null;
+    var d = model.search;
+    var fresh = d && d.q === q;
+    var list = fresh ? (d.results || []).filter(filter) : [];
+    return h("div", { class: "wb-search__results", id: ui.searchFor === "global" ? "wb-search-results" : null, role: "listbox", "aria-label": "Search results" },
+      !fresh || model.searchLoading ? h("p", { class: "wb-meta" }, "Searching…")
+        : !list.length ? h("p", { class: "wb-meta" }, "No matches in X3.")
+          : list.map(function (r) {
+            return h("button", { type: "button", role: "option", class: "wb-search__item", onclick: function () { pick(r); } },
+              icon(r.type === "company" ? "building" : "users"),
+              h("span", {}, h("span", { class: "wb-cell-main" }, r.label), r.sub ? h("span", { class: "wb-cell-sub" }, r.sub) : null));
+          }),
+      fresh && d.more ? h("p", { class: "wb-meta" }, "Showing the first matches. Type more to narrow.") : null);
+  }
+  function searchBox() {
+    if (!searchInput) {
+      searchInput = h("input", { id: "wb-search", type: "search", placeholder: "Search X3", autocomplete: "off", "aria-label": "Search companies and contacts" });
+      searchInput.addEventListener("input", function () { ui.searchFor = "global"; ui.searchQ = searchInput.value; queueSearch(); });
+      searchInput.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") { searchInput.value = ""; ui.searchQ = ""; render(); }
+        if (e.key === "Enter") { var b = document.querySelector("#wb-search-results .wb-search__item"); if (b) b.click(); }
+      });
+    }
+    var global = ui.searchFor === "global";
+    return h("div", { class: "wb-search", role: "search" },
+      h("span", { class: "wb-search__icon" }, icon("search")), searchInput,
+      global ? searchResults(function () { return true; }, function (r) { openRecord(r.type, r.id); }) : null);
+  }
+
+  VIEWS.contacts = function (d) {
+    var p = ui.params;
+    var search = h("input", { id: "q", type: "search", value: p.search || "", placeholder: "Name, email or job title" });
+    search.addEventListener("keydown", function (e) { if (e.key === "Enter") load({ search: search.value }); });
+    var list = d.items.length ? table([
+      { label: "Contact", cell: function (c) { return [h("div", { class: "wb-cell-main" }, c.name), h("div", { class: "wb-cell-sub" }, c.title || "")]; } },
+      { label: "Company", cell: function (c) { return c.company || h("span", { class: "wb-meta" }, "—"); } },
+      { label: "Email", cell: function (c) { return [c.email || h("span", { class: "wb-meta" }, "—"), c.doNotContact ? h("div", {}, status("band_suppressed")) : null]; } },
+      { label: "Updated", cell: function (c) { return when(c.updatedAt); } },
+    ], d.items, { caption: "Contacts", onRow: function (c) { loadDetail(c.id); }, selected: function (c) { return c.id === ui.selected; } })
+      : empty("No contacts found", p.search ? "Nothing in X3 matches that search." : "X3 has no contacts yet.");
+    return h("div", {},
+      head("X3 CRM", "Contacts", "Every person in X3. Select one to edit them, add notes and see their outreach.",
+        btn("Add contact", function () { startCreate("person", d.createFields || personCreateFields); }, "primary")),
+      h("div", { class: "wb-filters", role: "search" }, h("label", { class: "pt-field", for: "q" }, "Search", search),
+        btn("Search", function () { load({ search: search.value }); })),
+      h("div", { class: "wb-split" },
+        h("div", {}, list,
+          h("div", { class: "wb-pager" }, h("span", {}, fmtNum(d.total) + " contacts in X3"),
+            h("div", { class: "wb-actions" },
+              p.cursor ? btn("First page", function () { load({ search: p.search }); }) : null,
+              d.nextCursor ? btn("Next page", function () { load({ search: p.search, cursor: d.nextCursor }); }) : null))),
+        contactDetail()));
+  };
+  function contactDetail() {
+    if (!ui.selected) return h("aside", { class: "wb-panel" }, empty("Pick a contact", "Their details, notes, company and outreach show here."));
+    var d = model.detail;
+    if (model.detailLoading || !d || (d.found && d.contact && d.contact.id !== ui.selected)) return h("aside", { class: "wb-panel" }, loading());
+    if (d.ok === false) return h("aside", {}, errorBox(d.message));
+    if (!d.found) return h("aside", { class: "wb-panel" }, empty("Not found", d.message));
+    var p = d.contact;
+    var co = d.company;
+    var fv = function (k) { return fieldValue(d.fields, k); };
+    return h("aside", { class: "wb-panel", "aria-labelledby": "ct-h" },
+      h("p", { class: "wb-overline" }, "Contact"),
+      h("h2", { class: "wb-h2", id: "ct-h" }, p.name),
+      h("div", { class: "wb-actions", style: "margin-bottom:20px" },
+        btn("Edit", editing("person", p.id) ? null : function () { startEdit("person", p.id, d.fields, co ? co.name || co.domain : ""); }),
+        co && p.email && !p.doNotContact ? btn("Draft email", function () { act("outreach.draft", co.id, { person_id: p.id }); }) : null,
+        x3Button(p.url)),
+      editing("person", p.id) ? editForm() : h("dl", { class: "wb-dl" },
+        h("dt", {}, "Email"), h("dd", {}, p.email || "—", p.doNotContact ? [" ", status("band_suppressed")] : null),
+        h("dt", {}, "Phone"), h("dd", {}, fv("phone") || "—"),
+        h("dt", {}, "Job title"), h("dd", {}, p.title || "—"),
+        h("dt", {}, "Company"), h("dd", {}, co ? h("button", { type: "button", class: "wb-linkbtn", onclick: function () { openRecord("company", co.id); } }, co.name || co.domain) : "—"),
+        h("dt", {}, "City"), h("dd", {}, fv("city") || "—"),
+        h("dt", {}, "LinkedIn"), h("dd", {}, fv("linkedin") ? extLink(fv("linkedin"), "Profile") : "—"),
+        h("dt", {}, "Source"), h("dd", {}, p.source ? (SOURCES[p.source] || p.source) : "Entered in X3")),
+      notesSection("person", p.id, d.notes),
+      d.outreach && d.outreach.length ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Outreach"),
+        h("ul", { class: "wb-list" }, d.outreach.map(function (o) {
+          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, o.subject || "(no subject)"), h("div", { class: "wb-cell-sub" }, when(o.updatedAt))), status(o.status));
+        }))) : null,
+      h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Where the data came from"),
+        d.provenance.length ? h("ul", { class: "wb-list" }, d.provenance.slice(0, 12).map(function (r) {
+          return h("li", {}, h("div", {}, h("div", { class: "wb-cell-main" }, fieldLabel(r.field)), h("div", { class: "wb-cell-sub" }, (SOURCES[r.source] || r.source) + " · " + (r.sourceRef || ""))), when(r.writtenAt));
+        })) : h("p", { class: "wb-meta" }, "No fields written by Prodtus.")));
+  }
+
   function icpLine(icp) {
     return h("span", {}, status("band_" + icp.band), " ", h("strong", {}, String(icp.score)), " / 100");
   }
@@ -576,7 +853,7 @@
         onclick: function () { ui.obSelected = o.id; render(); }, onkeydown: function (e) { if (e.key === "Enter") { ui.obSelected = o.id; render(); } } },
         h("div", {}, h("div", { class: "wb-cell-main" }, o.subject || "(no subject)"), h("div", { class: "wb-cell-sub" }, [o.company, o.contact || o.email].filter(Boolean).join(" · "))),
         h("div", { class: "wb-ob-right" }, status(o.status), h("div", { class: "wb-cell-sub" }, when(o.updatedAt || o.createdAt))));
-    })) : empty("Nothing here", "Draft a message from an account's contact list (Accounts → pick a company → Draft email).");
+    })) : empty("Nothing here", "Draft a message from a company's contact list (Companies → pick a company → Draft email).");
     return h("div", {},
       head("Outbound", "Outbound review", "Every message needs an explicit approval. The do-not-contact list, the account's ICP band and the send switch are checked again at the moment of sending.",
         h("div", { class: "wb-actions" },
@@ -722,7 +999,7 @@
     appsmith.onModelChange(function (m) { onModel(m); });
     appsmith.onReady(function () {
       onModel(appsmith.model);
-      if (page() === "accounts" && model.query && model.query.id) loadDetail(model.query.id);
+      if ((page() === "accounts" || page() === "contacts") && model.query && model.query.id) loadDetail(model.query.id);
       if (page() === "outbound" && model.query && model.query.status) { ui.obSelected = model.query.id || null; load({ status: model.query.status }); }
     });
   }

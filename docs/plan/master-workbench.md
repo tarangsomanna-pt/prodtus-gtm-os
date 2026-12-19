@@ -51,12 +51,12 @@ Notes and tasks use Twenty's own objects (`notes` and `tasks`, linked through `n
 
 ## Milestones (each one shipped, tested and deployed before the next)
 1. **Companies and contacts:** edit with compare-and-set; create with dedupe by domain or email,
-   never by name alone; notes; global search.
+   never by name alone; notes; global search. **Done 2026-12-19** (ADR 0010).
 2. **Deals and tasks:** pipeline board, deal detail, tasks page, plus "My next steps" and the
    pipeline KPIs on the Overview (replacing two "Not tracked yet" tiles).
 3. **Prospecting from OpenGTM:** start a discovery (`POST /api/collect`), enrich rows
    (`/api/lead/{id}/enrich`, workbook runs), show progress, approve into the CRM.
-4. **One login:** lock down the public `crm.` and `opengtm.` hostnames, write a runbook for inviting
+4. **One login:** lock down the public `x3.` and `boomerang.` hostnames, write a runbook for inviting
    an operator, and run a final end-to-end check on the server.
 
 Every milestone adds unit tests in `packages/core`, an e2e run against the real Twenty and OpenGTM

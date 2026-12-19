@@ -21,6 +21,10 @@ export type TwentyPerson = {
   [k: string]: unknown;
 };
 
+export type TwentyNote = { id: string; title?: string; bodyV2?: { markdown?: string | null; blocknote?: string | null } | null; createdAt?: string; deletedAt?: string | null; [k: string]: unknown };
+export type NoteTarget = { type: "company" | "person" | "opportunity"; id: string };
+const TARGET_FIELD = { company: "targetCompanyId", person: "targetPersonId", opportunity: "targetOpportunityId" } as const;
+
 export type TwentyConfig = { baseUrl: string; apiKey: string; http?: Http };
 
 export class TwentyClient {
@@ -33,7 +37,7 @@ export class TwentyClient {
     this.base = cfg.baseUrl.replace(/\/$/, "");
   }
 
-  private async call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown, unsafe = false): Promise<T> {
+  private async call<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown, unsafe = false): Promise<T> {
     const res = await withRetry(
       "twenty",
       this.http,
@@ -176,6 +180,79 @@ export class TwentyClient {
       cursor = page.nextCursor;
     }
     return out;
+  }
+
+  /** Companies by id, one call (up to 60). */
+  async getCompaniesByIds(ids: string[]): Promise<TwentyCompany[]> {
+    const clean = [...new Set(ids.filter((i) => /^[0-9a-f-]{36}$/i.test(i)))].slice(0, 60);
+    if (!clean.length) return [];
+    const filter = `id[in]:[${clean.map((i) => `"${i}"`).join(",")}]`;
+    const j = await this.call<{ data: { companies: TwentyCompany[] } }>("GET", `/rest/companies?limit=60&filter=${encodeURIComponent(filter)}`);
+    return j.data.companies ?? [];
+  }
+
+  async getPerson(id: string): Promise<TwentyPerson | undefined> {
+    try {
+      const j = await this.call<{ data: { person: TwentyPerson } }>("GET", `/rest/people/${encodeURIComponent(id)}`);
+      return j.data.person ?? undefined;
+    } catch (e) {
+      if (e instanceof HttpError && (e.status === 404 || e.status === 400)) return undefined;
+      throw e;
+    }
+  }
+
+  /** One page of people, newest change first, optionally narrowed by first name, last name or email. */
+  async listPeople(opts: { search?: string; limit?: number; cursor?: string } = {}): Promise<{ people: TwentyPerson[]; total: number; nextCursor?: string }> {
+    const q = new URLSearchParams({ limit: String(Math.min(Math.max(opts.limit ?? 25, 1), 60)), order_by: "updatedAt[DescNullsLast]" });
+    const term = (opts.search ?? "").trim().replace(/["%_\\(),]/g, "").slice(0, 80);
+    if (term) q.set("filter", `or(name.firstName[ilike]:"%${term}%",name.lastName[ilike]:"%${term}%",emails.primaryEmail[ilike]:"%${term}%",jobTitle[ilike]:"%${term}%")`);
+    if (opts.cursor) q.set("starting_after", opts.cursor);
+    const j = await this.call<{ data: { people: TwentyPerson[] }; totalCount?: number; pageInfo?: { hasNextPage?: boolean; endCursor?: string } }>(
+      "GET",
+      `/rest/people?${q.toString()}`,
+    );
+    return {
+      people: j.data.people ?? [],
+      total: j.totalCount ?? (j.data.people ?? []).length,
+      nextCursor: j.pageInfo?.hasNextPage ? j.pageInfo.endCursor : undefined,
+    };
+  }
+
+  /** Notes attached to one record, newest first. */
+  async listNotes(target: NoteTarget): Promise<TwentyNote[]> {
+    const filter = `${TARGET_FIELD[target.type]}[eq]:"${target.id.replace(/["\\]/g, "")}"`;
+    const j = await this.call<{ data: { noteTargets: Array<{ id: string; noteId?: string; note?: TwentyNote | null }> } }>(
+      "GET",
+      `/rest/noteTargets?limit=60&depth=1&filter=${encodeURIComponent(filter)}`,
+    );
+    return (j.data.noteTargets ?? [])
+      .map((t) => t.note)
+      .filter((n): n is TwentyNote => !!n && !n.deletedAt)
+      .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
+  }
+
+  async getNote(id: string): Promise<TwentyNote | undefined> {
+    try {
+      const j = await this.call<{ data: { note: TwentyNote } }>("GET", `/rest/notes/${encodeURIComponent(id)}`);
+      return j.data.note ?? undefined;
+    } catch (e) {
+      if (e instanceof HttpError && (e.status === 404 || e.status === 400)) return undefined;
+      throw e;
+    }
+  }
+
+  async createNote(input: { title: string; markdown: string }): Promise<TwentyNote> {
+    const j = await this.call<{ data: { createNote: TwentyNote } }>("POST", "/rest/notes", { title: input.title, bodyV2: { markdown: input.markdown } }, true);
+    return j.data.createNote;
+  }
+
+  async addNoteTarget(noteId: string, target: NoteTarget): Promise<{ id: string }> {
+    const j = await this.call<{ data: { createNoteTarget: { id: string } } }>("POST", "/rest/noteTargets", { noteId, [TARGET_FIELD[target.type]]: target.id }, true);
+    return j.data.createNoteTarget;
+  }
+
+  async deleteNote(id: string): Promise<void> {
+    await this.call("DELETE", `/rest/notes/${encodeURIComponent(id)}`, undefined, true);
   }
 
   companyUrl(id: string): string {

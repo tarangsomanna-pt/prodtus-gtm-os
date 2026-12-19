@@ -31,7 +31,8 @@ const srcDoc = { html, css, js };
 const PAGES = [
   { name: "Overview", slug: "overview", view: "overview" },
   { name: "Prospecting queue", slug: "prospecting-queue", view: "prospects" },
-  { name: "Accounts", slug: "accounts", view: "accounts", detail: true },
+  { name: "Companies", slug: "companies", view: "accounts", detail: "account" },
+  { name: "Contacts", slug: "contacts", view: "contacts", detail: "contact" },
   { name: "Signals", slug: "signals", view: "signals" },
   { name: "Outbound", slug: "outbound", view: "outbound" },
   { name: "Workflow centre", slug: "workflow-centre", view: "workflows" },
@@ -97,10 +98,16 @@ function actionsFor(page) {
   if (page.detail) {
     list.push(action(page, "LoadDetail", {
       path: "/view",
-      body: "{{ { view: 'account', params: (this.params && this.params.params) || { id: appsmith.URL.queryParams.id || '' } } }}",
+      body: `{{ { view: '${page.detail}', params: (this.params && this.params.params) || { id: appsmith.URL.queryParams.id || '' } } }}`,
       onLoad: false,
     }));
   }
+  // Global search in the sidebar (every page).
+  list.push(action(page, "LoadSearch", {
+    path: "/view",
+    body: "{{ { view: 'search', params: (this.params && this.params.params) || {} } }}",
+    onLoad: false,
+  }));
   return list;
 }
 
@@ -113,14 +120,17 @@ function dsl(page) {
     "actionLoading: RunAction.isLoading",
     "user: appsmith.user.email",
     "query: appsmith.URL.queryParams",
+    "search: LoadSearch.data",
+    "searchLoading: LoadSearch.isLoading",
     ...(page.detail ? ["detail: LoadDetail.data", "detailLoading: LoadDetail.isLoading"] : []),
   ].join(", ");
-  const events = ["onLoad", "onAction", "onNavigate", ...(page.detail ? ["onDetail"] : [])];
+  const events = ["onLoad", "onAction", "onNavigate", "onSearch", ...(page.detail ? ["onDetail"] : [])];
   const handlers = {
     onLoad: "{{LoadView.run({ params: params })}}",
     onAction: "{{RunAction.run({ request_id: request_id, action: action, entity_ref: entity_ref, payload: payload })}}",
     onNavigate: "{{navigateTo(page, query || {}, 'SAME_WINDOW')}}",
     onDetail: "{{LoadDetail.run({ params: params })}}",
+    onSearch: "{{LoadSearch.run({ params: params })}}",
   };
   const widget = {
     widgetName: "Workbench",

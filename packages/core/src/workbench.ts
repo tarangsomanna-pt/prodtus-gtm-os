@@ -10,6 +10,7 @@ import type { TwentyCompany } from "./twenty";
 import { DEFAULT_ICP_RULES, type IcpRules } from "./icp";
 import { latestScores, parseIcpReasons, scoreCompanies } from "./icpScoring";
 import { DEFAULT_FOOTER, type OutboundConfig } from "./outbound";
+import { contactSummary, crmCreateCompany, crmCreatePerson, crmUpdate, fieldValues, noteCreate, noteItem } from "./crm";
 import { createDraft, outboundView, outreachAction, suppressionAction } from "./outboundActions";
 
 /**
@@ -136,7 +137,7 @@ export type ViewRequest = { view: string; params?: Record<string, unknown> };
 export type ViewContext = { now?: Date; openGtmConfigured?: boolean; intakeSheetsConfigured?: boolean; outbound?: OutboundConfig };
 
 const ViewRequestSchema = z.object({
-  view: z.enum(["overview", "prospects", "accounts", "account", "signals", "workflows", "outbound"]),
+  view: z.enum(["overview", "prospects", "accounts", "account", "contacts", "contact", "search", "signals", "workflows", "outbound"]),
   params: z.record(z.unknown()).optional(),
 });
 
@@ -162,6 +163,12 @@ export async function workbenchView(deps: ProcessDeps, req: unknown, ctx: ViewCo
       return { ok: true, view, generatedAt, ...(await accounts(deps, params, now)) };
     case "account":
       return { ok: true, view, generatedAt, ...(await account(deps, params, now)) };
+    case "contacts":
+      return { ok: true, view, generatedAt, ...(await contacts(deps, params)) };
+    case "contact":
+      return { ok: true, view, generatedAt, ...(await contact(deps, params)) };
+    case "search":
+      return { ok: true, view, generatedAt, ...(await search(deps, params)) };
     case "signals":
       return { ok: true, view, generatedAt, ...(await signals(deps, params, now)) };
     case "outbound":
@@ -346,6 +353,7 @@ async function accounts(deps: ProcessDeps, params: Record<string, unknown>, now:
   return {
     total: page.total,
     nextCursor: page.nextCursor ?? "",
+    createFields: fieldValues(deps, "company", {}),
     items: page.companies.map((c) => {
       const s = lastSync.get(c.id);
       const summary = companySummary(c, deps.twentyPublicUrl);
@@ -367,8 +375,9 @@ async function account(deps: ProcessDeps, params: Record<string, unknown>, now: 
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { found: false, message: "Pick an account." };
   const company = await deps.twenty.getCompany(id);
   if (!company || company.deletedAt) return { found: false, message: "This company is not in X3 (deleted or never created)." };
-  const [people, t] = await Promise.all([
+  const [people, notes, t] = await Promise.all([
     deps.twenty.listPeopleByCompany(id),
+    deps.twenty.listNotes({ type: "company", id }).catch(() => undefined),
     deps.store.tabs(["event_receipts", "conflicts", "field_provenance", "identity_map", "signals", "icp_scores"] as const).catch(async () => ({
       ...(await deps.store.tabs(["event_receipts", "conflicts", "field_provenance", "identity_map"] as const)),
       signals: [] as Row[],
@@ -380,6 +389,8 @@ async function account(deps: ProcessDeps, params: Record<string, unknown>, now: 
   return {
     found: true,
     company: companySummary(company, deps.twentyPublicUrl),
+    fields: fieldValues(deps, "company", company),
+    notes: notes ? notes.map(noteItem) : null,
     people: people.map((p) => ({
       id: p.id,
       name: [p.name?.firstName, p.name?.lastName].filter(Boolean).join(" "),
@@ -394,6 +405,58 @@ async function account(deps: ProcessDeps, params: Record<string, unknown>, now: 
     syncs: history,
     signals: t.signals.filter((s) => s.company_id === id).reverse().slice(0, 20).map(signalItem),
     icp: latestScore ? icpItem(latestScore) : icpFromCompany(company),
+  };
+}
+
+async function contacts(deps: ProcessDeps, params: Record<string, unknown>) {
+  const page = await deps.twenty.listPeople({ search: str(params.search, 80), limit: int(params.limit, 25, 5, 60), cursor: str(params.cursor, 400) || undefined });
+  const companies = await companyMap(deps, page.people.map((p) => p.companyId ?? ""));
+  return { total: page.total, nextCursor: page.nextCursor ?? "", createFields: fieldValues(deps, "person", {}), items: page.people.map((p) => contactSummary(p, deps.twentyPublicUrl, companies)) };
+}
+
+async function companyMap(deps: ProcessDeps, ids: string[]) {
+  const list = await deps.twenty.getCompaniesByIds(ids.filter(Boolean)).catch(() => [] as TwentyCompany[]);
+  return new Map(list.map((c) => [c.id, c]));
+}
+
+async function contact(deps: ProcessDeps, params: Record<string, unknown>) {
+  const id = str(params.id, 64);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { found: false, message: "Pick a contact." };
+  const person = await deps.twenty.getPerson(id);
+  if (!person || person.deletedAt) return { found: false, message: "This contact is not in X3 (deleted or never created)." };
+  const [companies, notes, t] = await Promise.all([
+    companyMap(deps, [person.companyId ?? ""]),
+    deps.twenty.listNotes({ type: "person", id }).catch(() => undefined),
+    deps.store.tabs(["field_provenance", "outreach"] as const).catch(async () => ({ ...(await deps.store.tabs(["field_provenance"] as const)), outreach: [] as Row[] })),
+  ]);
+  const company = person.companyId ? companies.get(person.companyId) : undefined;
+  return {
+    found: true,
+    contact: contactSummary(person, deps.twentyPublicUrl, companies),
+    company: company ? companySummary(company, deps.twentyPublicUrl) : null,
+    fields: fieldValues(deps, "person", person),
+    notes: notes ? notes.map(noteItem) : null,
+    provenance: t.field_provenance.filter((r) => r.canonical_record_id === id).reverse().slice(0, 40).map((r) => ({ field: r.field, source: r.source_system, sourceRef: r.source_ref, observedAt: r.observed_at, writtenAt: r.written_at })),
+    outreach: t.outreach.filter((r) => r.person_id === id).reverse().slice(0, 20).map((r) => ({ id: r.outreach_id, subject: r.subject, status: r.status, updatedAt: r.updated_at || r.created_at })),
+  };
+}
+
+/** Global search: companies by name or website, contacts by name, email or title. */
+async function search(deps: ProcessDeps, params: Record<string, unknown>) {
+  const q = str(params.q, 80);
+  if (q.length < 2) return { q, results: [] };
+  const [cs, ps] = await Promise.all([deps.twenty.listCompanies({ search: q, limit: 6 }), deps.twenty.listPeople({ search: q, limit: 6 })]);
+  const companies = await companyMap(deps, ps.people.map((p) => p.companyId ?? ""));
+  return {
+    q,
+    results: [
+      ...cs.companies.map((c) => ({ type: "company", id: c.id, label: c.name ?? "(no name)", sub: c.domainName?.primaryLinkUrl?.replace(/^https?:\/\//, "") ?? "" })),
+      ...ps.people.map((p) => {
+        const c = contactSummary(p, deps.twentyPublicUrl, companies);
+        return { type: "contact", id: c.id, label: c.name, sub: [c.title, c.company || c.email].filter(Boolean).join(" · ") };
+      }),
+    ],
+    more: cs.total > cs.companies.length || ps.total > ps.people.length,
   };
 }
 
@@ -504,6 +567,7 @@ const ActionRequest = z
       "review.resolve", "conflict.resolve", "event.release", "workflow.run", "signal.review", "icp.rescore",
       "outreach.draft", "outreach.update", "outreach.submit", "outreach.approve", "outreach.reject", "outreach.cancel", "outreach.send",
       "outreach.resolve_unknown", "outreach.outcome", "suppression.add", "suppression.lift",
+      "company.update", "company.create", "contact.update", "contact.create", "note.create",
     ]),
     entity_ref: z.string().trim().min(1).max(300),
     payload: z.record(z.unknown()).default({}),
@@ -561,6 +625,23 @@ export async function workbenchAction(deps: ProcessDeps, raw: unknown, ctx: { no
       case "outreach.draft":
         entityType = "company";
         reply = await createDraft(deps, req, ctx.outbound ?? NO_OUTBOUND, clock());
+        break;
+      case "company.update":
+      case "contact.update":
+        entityType = req.action === "company.update" ? "company" : "person";
+        reply = await crmUpdate(deps, entityType as "company" | "person", req.entity_ref, req.payload.changes, { actor: req.actor, requestId: req.request_id, now: clock() });
+        break;
+      case "company.create":
+        entityType = "company";
+        reply = await crmCreateCompany(deps, req.payload.form, { actor: req.actor, requestId: req.request_id, now: clock() });
+        break;
+      case "contact.create":
+        entityType = "person";
+        reply = await crmCreatePerson(deps, req.payload.form, { actor: req.actor, requestId: req.request_id, now: clock() });
+        break;
+      case "note.create":
+        entityType = "note";
+        reply = await noteCreate(deps, req.entity_ref, req.payload, { actor: req.actor, requestId: req.request_id, now: clock() });
         break;
       case "suppression.add":
       case "suppression.lift":
