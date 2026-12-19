@@ -7,17 +7,26 @@ one.prodtus.com {
 	reverse_proxy 127.0.0.1:8080
 }
 
-# X3 (CRM, Twenty)
+# X3 (CRM, Twenty), through the brand layer (infra/brand).
 x3.prodtus.com {
-	reverse_proxy 127.0.0.1:3020
+	encode gzip
+	reverse_proxy 127.0.0.1:3021
 }
 
-# Boomerang (prospecting and enrichment, OpenGTM)
+# Boomerang (prospecting and enrichment, OpenGTM), through the brand layer (infra/brand).
 boomerang.prodtus.com {
-	reverse_proxy 127.0.0.1:3000
+	encode gzip
+	reverse_proxy 127.0.0.1:3001
 }
 
-# Hive (automations, n8n): editor behind Hive's own login, plus the public webhooks.
+# Hive (automations, n8n): editor behind Hive's own login, through the brand layer.
+# Webhooks go straight to n8n.
 hive.prodtus.com {
-	reverse_proxy 127.0.0.1:5678
+	encode gzip
+	handle /webhook* {
+		reverse_proxy 127.0.0.1:5678
+	}
+	handle {
+		reverse_proxy 127.0.0.1:5679
+	}
 }

@@ -1,0 +1,5 @@
+/* Hive logo in place of n8n's on the sign-in pages and in the editor sidebar (brand layer). */
+[data-test-id="n8n-logo"] svg { display: none !important; }
+[data-test-id="n8n-logo"] { display: inline-flex !important; align-items: center; gap: 8px; }
+[data-test-id="n8n-logo"]::before { content: ""; width: 28px; height: 28px; background: url(/__prodtus/icon.svg) center / contain no-repeat; }
+[data-test-id="n8n-logo"]::after { content: "Hive"; font-weight: 700; font-size: 22px; letter-spacing: -0.01em; color: currentColor; }

@@ -41,6 +41,7 @@ n8n inside the Docker network (`http://n8n:5678`), so the workbench webhooks nee
 npm ci && npm run build               # packages/core/dist goes into the n8n image; skip it and the image ships stale logic
 docker compose build n8n
 docker compose --profile ui up -d
+docker compose --profile public up -d brand   # server only: brand layer for x3/boomerang/hive (infra/brand)
 node scripts/setup-twenty.mjs          # custom fields (admin API key), then TWENTY_CUSTOM_FIELDS_READY=true
 node scripts/setup-sheets.mjs          # State tabs and intake tab
 node scripts/setup-twenty-mcp.mjs      # optional: read-only role for assistants

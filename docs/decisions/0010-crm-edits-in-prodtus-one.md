@@ -34,3 +34,12 @@ Prodtus One edits X3 only through the workbench API (`workbench_api_v1` in Hive)
   (the slower writer is told and nothing is overwritten).
 - Clearing an optional field is allowed from the form, since a person sees the old value first.
 - Deals, tasks (M2) and prospecting (M3) follow the same pattern.
+
+## Addendum: names inside the engine tools
+
+The owner asked for X3, Boomerang and Hive to show inside those tools too. `infra/brand` is an
+nginx layer between Caddy and each app. It adds one script and, for Hive, one stylesheet to the HTML
+pages; in the browser they relabel visible text, tooltips, tab titles and logos. No app code or image
+is changed, so upgrades are unaffected, and Hive's webhooks bypass the layer. Licences: internal use
+only (owner confirmed 2026-12-19); the notices stay credited on Prodtus One's About page. Some
+labels built deep into n8n's editor (for example node names in its catalogue) may still say n8n.

@@ -124,6 +124,20 @@ services:
     restart: unless-stopped
     networks: [prodtus]
 
+  brand:
+    # Brand layer in front of Boomerang and Hive (infra/brand). Started only with `--profile public`.
+    image: nginx:1.27-alpine
+    profiles: ["public"]
+    ports:
+      - "127.0.0.1:3001:8081"
+      - "127.0.0.1:5679:8082"
+      - "127.0.0.1:3021:8083"
+    volumes:
+      - ./infra/brand/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/brand:/srv/brand:ro
+    restart: unless-stopped
+    networks: [prodtus]
+
 volumes:
   twenty-db:
   twenty-storage:
