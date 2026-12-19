@@ -1,5 +1,7 @@
 # Deploying the POC
 
+On Oracle Cloud's free Arm VM, follow [oracle-cloud.md](oracle-cloud.md), which wraps this page.
+
 One Linux VM with Docker runs Twenty, n8n and Appsmith; OpenGTM runs as its own Compose project
 (it needs ~4 GB RAM on its own). Google Sheets and Brevo are SaaS. Target size: 4 vCPU / 16 GB RAM /
 80 GB disk for everything on one host, or 2 vCPU / 8 GB without OpenGTM.

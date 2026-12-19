@@ -1,0 +1,24 @@
+# Public entry point for one VM. Caddy gets and renews the TLS certificates itself.
+# Each hostname needs a DNS A record pointing at the VM's public IP before Caddy starts.
+# Every app port is bound to 127.0.0.1, so this file decides what the internet can reach.
+
+gtm.prodtus.com {
+	reverse_proxy 127.0.0.1:8080
+}
+
+crm.prodtus.com {
+	reverse_proxy 127.0.0.1:3020
+}
+
+opengtm.prodtus.com {
+	reverse_proxy 127.0.0.1:3000
+}
+
+hooks.prodtus.com {
+	# Only the webhook paths are public. The n8n editor is reached over an SSH tunnel.
+	@hooks path /webhook/prodtus/gsheets-intake-v1 /webhook/prodtus/provider-events-v1
+	handle @hooks {
+		reverse_proxy 127.0.0.1:5678
+	}
+	respond 404
+}

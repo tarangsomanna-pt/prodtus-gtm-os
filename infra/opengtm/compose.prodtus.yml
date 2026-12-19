@@ -1,0 +1,17 @@
+# Compose override for an unmodified OpenGTM checkout (v4.1.0). It only joins OpenGTM's nginx to the
+# Prodtus Docker network under the name `opengtm`, so n8n reaches it at http://opengtm (OPENGTM_URL).
+# Use from the OpenGTM folder:
+#   docker compose -f docker-compose.yml -f ../prodtus-gtm-os/infra/opengtm/compose.prodtus.yml up -d
+# Start the Prodtus stack first: it creates the `prodtus` network.
+# Keep OpenGTM's own published port on loopback by setting PORT=127.0.0.1:3000 in OpenGTM's .env.
+services:
+  nginx:
+    networks:
+      lead_net: {}
+      prodtus:
+        aliases: [opengtm]
+
+networks:
+  prodtus:
+    name: prodtus
+    external: true
