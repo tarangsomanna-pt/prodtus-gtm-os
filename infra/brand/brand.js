@@ -12,6 +12,37 @@
   var re = new RegExp("(^|[^\\w./@-])(" + from.join("|") + ")(?![\\w/@-]|\\.\\w)", "g");
   var swap = function (s) { return s.replace(re, function (_, pre) { return pre + to; }); };
   var has = function (s) { re.lastIndex = 0; var r = re.test(s); re.lastIndex = 0; return r; };
+  // Optional: CSS selectors to hide, visible labels to hide (buttons and links), images to swap,
+  // and path prefixes to send elsewhere (used to keep in-app AI chat out of sight).
+  var hideSel = me.getAttribute("data-hide");
+  var hideText = (me.getAttribute("data-hide-text") || "").split("|").filter(Boolean);
+  var imgFrom = me.getAttribute("data-img-from");
+  var imgTo = me.getAttribute("data-img-to") || "/__prodtus/logo.svg";
+  var redirect = (me.getAttribute("data-redirect") || "").split("|").filter(Boolean).map(function (r) { return r.split("=>"); });
+  if (hideSel) {
+    var st = document.createElement("style");
+    st.textContent = hideSel + "{display:none !important}";
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function hideByText(root) {
+    if (!hideText.length || !root.querySelectorAll) return;
+    var els = root.querySelectorAll("button, a, [role=button], [role=menuitem]");
+    for (var i = 0; i < els.length; i++) {
+      var t = (els[i].innerText || els[i].textContent || "").trim();
+      if (hideText.indexOf(t) >= 0) els[i].style.setProperty("display", "none", "important");
+    }
+  }
+  function swapImages(root) {
+    if (!imgFrom || !root.querySelectorAll) return;
+    var imgs = root.querySelectorAll("img");
+    for (var i = 0; i < imgs.length; i++) if ((imgs[i].getAttribute("src") || "").indexOf(imgFrom) >= 0) imgs[i].setAttribute("src", imgTo);
+  }
+  function checkPath() {
+    for (var i = 0; i < redirect.length; i++) {
+      var p = location.pathname;
+      if (p === redirect[i][0] || p.indexOf(redirect[i][0] + "/") === 0) { location.replace(redirect[i][1]); return; }
+    }
+  }
   var SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, INPUT: 1, SELECT: 1, CODE: 1, PRE: 1, NOSCRIPT: 1 };
   var ATTRS = ["title", "aria-label", "placeholder", "alt"];
 
@@ -35,7 +66,10 @@
     for (var i = 0; i < links.length; i++) if (links[i].getAttribute("href") !== "/__prodtus/icon.svg") { links[i].setAttribute("href", "/__prodtus/icon.svg"); links[i].setAttribute("type", "image/svg+xml"); }
   }
   function start() {
+    checkPath();
     fixHead();
+    hideByText(document);
+    swapImages(document);
     if (document.body) fixNode(document.body);
     new MutationObserver(function (list) {
       for (var i = 0; i < list.length; i++) {
@@ -45,6 +79,9 @@
         else for (var j = 0; j < m.addedNodes.length; j++) fixNode(m.addedNodes[j]);
       }
       fixHead();
+      checkPath();
+      hideByText(document);
+      swapImages(document);
     }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS.concat(["href"]) });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
