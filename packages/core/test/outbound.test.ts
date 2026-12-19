@@ -69,7 +69,7 @@ describe("brief and draft", () => {
     expect(item).toMatchObject({ id, status: "draft", email: "ana@heliogrid.example", contact: "Ana Test", origin: "template" });
     expect(item.body).toMatch(/I saw Heliogrid raises \$20M Series B - congratulations\./);
     expect(item.brief.facts).toContainEqual({ label: "Industry", value: "Software", source: "opengtm · Prospects#3", verified: false });
-    expect(item.brief.facts).toContainEqual({ label: "Employees", value: "120", source: "Twenty (entered by a person)", verified: true });
+    expect(item.brief.facts).toContainEqual({ label: "Employees", value: "120", source: "X3 (entered by a person)", verified: true });
     expect(item.brief.signals[0]).toMatchObject({ url: "https://news.example/b" });
     expect(item.brief.warnings).toContain("Not scored yet: run ICP scoring first.");
     expect(await w.act("outreach.submit", id)).toMatchObject({ status: "rejected", message: "Replace the [bracketed] placeholders first." });

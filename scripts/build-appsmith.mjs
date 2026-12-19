@@ -201,7 +201,7 @@ const exportJson = {
   clientSchemaVersion: 2.0,
   serverSchemaVersion: 13.0,
   exportedApplication: {
-    name: "Prodtus GTM workbench",
+    name: "Prodtus One",
     isPublic: false,
     pages: PAGES.map((p, i) => ({ id: p.name, isDefault: i === 0 })),
     publishedPages: PAGES.map((p, i) => ({ id: p.name, isDefault: i === 0 })),

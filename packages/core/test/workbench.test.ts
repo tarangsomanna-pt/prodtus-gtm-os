@@ -82,7 +82,7 @@ describe("workbench views", () => {
   it("overview still answers when Twenty is down, with the tile marked unavailable", async () => {
     const w = world([], { failNext: [{ method: "GET", path: "/rest/companies", status: 503 }, { method: "GET", path: "/rest/companies", status: 503 }, { method: "GET", path: "/rest/companies", status: 503 }, { method: "GET", path: "/rest/companies", status: 503 }] });
     const o: any = await workbenchView(w.deps, { view: "overview" }, { now: NOW });
-    expect(o.kpis[0]).toMatchObject({ id: "accounts", value: null, available: false, note: "Twenty unreachable" });
+    expect(o.kpis[0]).toMatchObject({ id: "accounts", value: null, available: false, note: "X3 unreachable" });
   });
 
   it("prospects filter by state and search, accounts list with last sync, account detail with provenance", async () => {

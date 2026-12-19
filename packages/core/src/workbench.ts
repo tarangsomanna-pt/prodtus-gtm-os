@@ -26,10 +26,10 @@ export type WorkflowInfo = { key: string; name: string; trigger: string; runnabl
 
 /** The allowlisted workflow registry shown in the Workflow centre. Only `runnable` ones can be started. */
 export const WORKFLOW_CATALOGUE: WorkflowInfo[] = [
-  { key: "gsheets_intake_v1", name: "Sheets intake", trigger: "Apps Script, on each ready row", runnable: false, description: "Signed rows from the intake sheet become Twenty companies and contacts." },
+  { key: "gsheets_intake_v1", name: "Sheets intake", trigger: "Apps Script, on each ready row", runnable: false, description: "Signed rows from the intake sheet become X3 companies and contacts." },
   { key: "gsheets_reconcile_v1", name: "Sheets reconciliation", trigger: "Every 15 minutes", runnable: true, description: "Re-sends ready rows the relay missed and retries failed ones. Never duplicates." },
-  { key: "opengtm_prospect_sync_v1", name: "OpenGTM sync", trigger: "Every 10 minutes", runnable: true, description: "Approved OpenGTM rows fill empty fields in Twenty, with provenance." },
-  { key: "icp_scoring_v1", name: "ICP scoring", trigger: "Every hour", runnable: true, description: "Scores every account against the versioned ICP rules, with reasons, and writes the score to Twenty." },
+  { key: "opengtm_prospect_sync_v1", name: "Boomerang sync", trigger: "Every 10 minutes", runnable: true, description: "Approved Boomerang rows fill empty fields in X3, with provenance." },
+  { key: "icp_scoring_v1", name: "ICP scoring", trigger: "Every hour", runnable: true, description: "Scores every account against the versioned ICP rules, with reasons, and writes the score to X3." },
   { key: "provider_event_ingestion_v1", name: "Email provider events", trigger: "Provider webhook, per event", runnable: false, description: "Delivery, bounce, complaint and unsubscribe events update messages and the do-not-contact list." },
   { key: "global_error_handler_v1", name: "Error handler", trigger: "When any workflow fails", runnable: false, description: "Records crashed runs so they show here." },
 ];
@@ -197,18 +197,18 @@ async function overview(deps: ProcessDeps, params: Record<string, unknown>, now:
   const pendingSignals = t.signals.filter((s) => s.status === "possible_duplicate");
 
   const kpis: Kpi[] = [
-    { id: "accounts", label: "Accounts in Twenty", value: accountsTotal, note: twentyError ? "Twenty unreachable" : "All companies in the CRM", available: accountsTotal !== null },
-    { id: "synced", label: `Prospects synced, last ${days} days`, value: synced.length, note: "From Sheets and OpenGTM", available: true },
+    { id: "accounts", label: "Accounts in X3", value: accountsTotal, note: twentyError ? "X3 unreachable" : "All companies in the CRM", available: accountsTotal !== null },
+    { id: "synced", label: `Prospects synced, last ${days} days`, value: synced.length, note: "From Sheets and Boomerang", available: true },
     { id: "icp", label: "ICP-qualified accounts", value: scores.length ? qualified.length : null, note: scores.length ? `Band A or B, of ${plural(scores.length, "scored account")}` : "No account scored yet", available: scores.length > 0 },
     { id: "review", label: "Waiting for review", value: openReview.length + openConflicts.length + pendingSignals.length, note: `${plural(openReview.length, "record")}, ${plural(openConflicts.length, "field conflict")}, ${plural(pendingSignals.length, "possible duplicate signal")}`, available: true },
     { id: "attention", label: "Syncs needing attention", value: attention.length, note: "Failed, retrying or stopped", available: true },
-    { id: "signals", label: `New signals, last ${days} days`, value: newSignals.length, note: "From OpenGTM signal columns", available: true },
+    { id: "signals", label: `New signals, last ${days} days`, value: newSignals.length, note: "From Boomerang signal columns", available: true },
     { id: "approvals", label: "Messages waiting for approval", value: t.outreach.filter((o) => o.status === "pending_approval").length, note: `${plural(t.outreach.filter((o) => o.status === "approved").length, "approved message")} ready to send`, available: true },
     { id: "runs_failed", label: `Failed workflow runs, last ${days} days`, value: runsFailed.length, note: "See Workflow centre", available: true },
   ];
   const unavailable = [
-    { label: "Contacts with verified email", reason: "Needs an email verification provider in OpenGTM; none is configured." },
-    { label: "Open opportunities and pipeline", reason: "Opportunities live in Twenty and are not mirrored into the workbench in the POC (roadmap)." },
+    { label: "Contacts with verified email", reason: "Needs an email verification provider in Boomerang; none is configured." },
+    { label: "Open opportunities and pipeline", reason: "Opportunities live in X3 and are not mirrored into the workbench in the POC (roadmap)." },
     { label: "Overdue next steps", reason: "Next actions and due dates are not tracked in the POC yet (roadmap)." },
   ];
 
@@ -261,7 +261,7 @@ function reviewItem(r: Row) {
 
 const REVIEW_REASONS: Record<string, string> = {
   company_domain_missing: "No usable company domain (website or work email).",
-  duplicate_company_candidates: "More than one Twenty company has this domain.",
+  duplicate_company_candidates: "More than one X3 company has this domain.",
   company_name_missing: "No company name.",
 };
 
@@ -366,7 +366,7 @@ async function account(deps: ProcessDeps, params: Record<string, unknown>, now: 
   const id = str(params.id, 64);
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { found: false, message: "Pick an account." };
   const company = await deps.twenty.getCompany(id);
-  if (!company || company.deletedAt) return { found: false, message: "This company is not in Twenty (deleted or never created)." };
+  if (!company || company.deletedAt) return { found: false, message: "This company is not in X3 (deleted or never created)." };
   const [people, t] = await Promise.all([
     deps.twenty.listPeopleByCompany(id),
     deps.store.tabs(["event_receipts", "conflicts", "field_provenance", "identity_map", "signals", "icp_scores"] as const).catch(async () => ({
@@ -623,24 +623,24 @@ async function resolveConflict(deps: ProcessDeps, req: Req, clock: () => Date): 
   const field = row.field ?? "";
   if (row.entity_type !== "company" || !COMPANY_POLICY[field]) return { ok: false, status: "rejected", message: `Only company fields can be applied from here (${row.entity_type}.${field}).` };
   const company = await deps.twenty.getCompany(row.canonical_record_id ?? "");
-  if (!company || company.deletedAt) return { ok: false, status: "rejected", message: "The company is no longer in Twenty." };
+  if (!company || company.deletedAt) return { ok: false, status: "rejected", message: "The company is no longer in X3." };
   const current = String(currentCompanyValues(company)[field] ?? "");
   if (current !== (row.current_value ?? "")) {
-    return { ok: false, status: "rejected", message: `Someone changed ${field} in Twenty since this conflict was logged (now "${current}"). Review it in Twenty.` };
+    return { ok: false, status: "rejected", message: `Someone changed ${field} in X3 since this conflict was logged (now "${current}"). Review it in X3.` };
   }
   const proposed = row.proposed_value ?? "";
   if (field === "employees" && !/^\d+$/.test(proposed)) return { ok: false, status: "rejected", message: "Proposed employees value is not a whole number." };
   await deps.twenty.updateCompany(company.id, toTwentyCompanyPatch({ [field]: proposed }));
   const check = await deps.twenty.getCompany(company.id);
   if (String(currentCompanyValues(check ?? company)[field] ?? "") !== proposed) {
-    return { ok: false, status: "failed", message: `Twenty did not keep the new ${field}; nothing recorded as applied.` };
+    return { ok: false, status: "failed", message: `X3 did not keep the new ${field}; nothing recorded as applied.` };
   }
   await deps.store.update("conflicts", Number(row._row), { status: "applied" });
   await deps.store.append("field_provenance", {
     entity_type: "company", canonical_record_id: company.id, field, source_system: row.proposed_source ?? "", source_ref: `conflict:${row.conflict_id} approved by ${req.actor}`,
     observed_at: row.created_at ?? "", written_at: at, correlation_id: req.request_id,
   });
-  return { ok: true, status: "done", message: `Updated ${field} in Twenty to "${proposed}".` };
+  return { ok: true, status: "done", message: `Updated ${field} in X3 to "${proposed}".` };
 }
 
 async function releaseEvent(deps: ProcessDeps, req: Req, _clock: () => Date): Promise<ActionReply> {
@@ -656,7 +656,7 @@ async function releaseEvent(deps: ProcessDeps, req: Req, _clock: () => Date): Pr
   const after = await deps.store.find("event_receipts", "idempotency_key", req.entity_ref);
   if (after.some((r) => r.status === "failed" || r.status === "dead_letter")) return { ok: false, status: "failed", message: "Some attempts could not be cleared; reload and try again." };
   const source = receipts[0]!.source_system;
-  const next = source === "opengtm" ? "the next OpenGTM sync" : "the next reconciliation";
+  const next = source === "opengtm" ? "the next Boomerang sync" : "the next reconciliation";
   return { ok: true, status: "done", message: `Cleared ${toRelease.length} failed attempt(s). ${next[0]!.toUpperCase()}${next.slice(1)} will retry it, or run it now.` };
 }
 
@@ -692,7 +692,7 @@ async function reviewSignal(deps: ProcessDeps, req: Req): Promise<ActionReply> {
 async function rescore(deps: ProcessDeps, req: Req, rules: IcpRules, clock: () => Date): Promise<ActionReply> {
   if (!/^[0-9a-f-]{36}$/i.test(req.entity_ref)) return { ok: false, status: "rejected", message: "Pick an account." };
   const [r] = await scoreCompanies(deps, rules, { now: clock(), companyIds: [req.entity_ref], correlationId: req.request_id });
-  if (!r) return { ok: false, status: "rejected", message: "This company is not in Twenty." };
+  if (!r) return { ok: false, status: "rejected", message: "This company is not in X3." };
   if (r.action === "failed") return { ok: false, status: "failed", message: `Scoring failed: ${r.error}` };
   if (r.action === "skipped_no_domain") return { ok: false, status: "rejected", message: "This company has no website, so it cannot be scored." };
   const label = r.band === "insufficient_data" ? "not enough data" : r.band;

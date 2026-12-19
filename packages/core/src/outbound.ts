@@ -76,7 +76,7 @@ export function buildBrief(c: TwentyCompany, person: TwentyPerson | undefined, s
   const fact = (label: string, field: string, value: unknown): BriefFact | undefined => {
     if (value === undefined || value === null || value === "") return undefined;
     const p = prov.get(field);
-    return { label, value: String(value), source: p ? `${p.source_system} · ${p.source_ref}` : "Twenty (entered by a person)", verified: !p };
+    return { label, value: String(value), source: p ? `${p.source_system} · ${p.source_ref}` : "X3 (entered by a person)", verified: !p };
   };
   const address = (c.address ?? {}) as { addressCountry?: string };
   const facts = [
@@ -113,7 +113,7 @@ export function buildBrief(c: TwentyCompany, person: TwentyPerson | undefined, s
   if (facts.some((f) => !f.verified)) warnings.push("Some facts come from enrichment and are unverified: check them before approving.");
   const email = person?.emails?.primaryEmail ?? "";
   if (person && suppressionFor(state.suppression, domain, [email])) warnings.push("This contact or company is on the do-not-contact list.");
-  if (person?.prodtusDoNotContact) warnings.push(`Twenty marks this person do-not-contact: ${person.prodtusDoNotContact}`);
+  if (person?.prodtusDoNotContact) warnings.push(`X3 marks this person do-not-contact: ${person.prodtusDoNotContact}`);
   return {
     company: { id: c.id, name: c.name ?? domain, domain },
     contact: person ? { id: person.id, name: [person.name?.firstName, person.name?.lastName].filter(Boolean).join(" "), title: person.jobTitle ?? "", email } : undefined,
@@ -202,7 +202,7 @@ export async function sendBlocker(deps: ProcessDeps, o: Row): Promise<string | u
   if (o.person_id) {
     const people = await deps.twenty.findPeopleByEmail(o.email ?? "");
     const flagged = people.find((p) => p.prodtusDoNotContact);
-    if (flagged) return `Twenty marks this person do-not-contact: ${flagged.prodtusDoNotContact}`;
+    if (flagged) return `X3 marks this person do-not-contact: ${flagged.prodtusDoNotContact}`;
   }
   const score = latestScores(t.icp_scores).get(o.company_id ?? "");
   if (score && (score.band === "disqualified" || score.band === "suppressed")) return `The account's ICP band is ${score.band}`;

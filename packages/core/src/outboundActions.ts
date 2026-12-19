@@ -51,7 +51,7 @@ export function outreachItem(r: Row, briefs?: Map<string, Row>) {
 export async function createDraft(deps: ProcessDeps, req: Req, cfg: OutboundConfig, now: Date): Promise<Reply> {
   if (!/^[0-9a-f-]{36}$/i.test(req.entity_ref)) return rejected("Pick an account.");
   const company = await deps.twenty.getCompany(req.entity_ref);
-  if (!company || company.deletedAt) return rejected("This company is not in Twenty.");
+  if (!company || company.deletedAt) return rejected("This company is not in X3.");
   const personId = text(req.payload.person_id, 64);
   const people = await deps.twenty.listPeopleByCompany(company.id);
   const person = personId ? people.find((p) => p.id === personId) : undefined;
@@ -231,7 +231,7 @@ export async function suppressionAction(deps: ProcessDeps, action: string, req: 
     const [after] = await deps.store.find("suppression", "suppression_id", req.entity_ref);
     if (after?.status !== "lifted") return { ok: false, status: "failed", message: "The change did not stick; reload and try again." };
     // The Twenty person flag is left for a person to clear in Twenty: lifting never erases CRM data.
-    return { ok: true, status: "done", message: "Lifted. If Twenty marks the person do-not-contact, clear that field in Twenty too." };
+    return { ok: true, status: "done", message: "Lifted. If X3 marks the person do-not-contact, clear that field in X3 too." };
   }
   return rejected("Unknown suppression action.");
 }

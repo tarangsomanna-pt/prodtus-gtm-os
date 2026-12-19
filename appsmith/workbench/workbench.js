@@ -142,7 +142,7 @@
     var s = STATES[key] || ["muted", "info", key || "—"];
     return h("span", { class: "pt-status pt-status--" + s[0] }, icon(s[1]), label || s[2]);
   }
-  var SOURCES = { google_sheets: "Sheets intake", opengtm: "OpenGTM" };
+  var SOURCES = { google_sheets: "Sheets intake", opengtm: "Boomerang" };
 
   // ── state ──
   var model = {};
@@ -210,19 +210,41 @@
     else if (data && data.ok === false) main.appendChild(errorBox(data.message || "This view could not load."));
     else if (!data) main.appendChild(errorBox("No data yet. If this stays, the workbench API datasource may be missing its key (see docs/runbooks/appsmith.md)."));
     else main.appendChild(VIEWS[page()](data));
-    var shell = h("div", { class: "wb pt-root" }, sidebar(), h("div", { class: "wb-content" }, main), toast(), confirmBox());
+    var shell = h("div", { class: "wb pt-root" }, sidebar(), h("div", { class: "wb-content" }, main), toast(), confirmBox(), aboutBox());
     root.replaceChildren(shell);
   }
 
   function sidebar() {
     return h("aside", { class: "wb-side" },
       h("a", { class: "wb-logo", href: "#main", "aria-label": "prodtus workbench, skip to content" },
-        h("span", { class: "wb-logo__mark" }, h("img", { src: LOGO_SRC, alt: "prodtus" })), h("span", {}, "GTM workbench")),
+        h("span", { class: "wb-logo__mark" }, h("img", { src: LOGO_SRC, alt: "prodtus" })), h("span", {}, "Prodtus One")),
       h("nav", { class: "wb-nav", "aria-label": "Workbench pages" },
         PAGES.map(function (p) {
           return h("button", { type: "button", "aria-current": p.id === page() ? "page" : null, onclick: function () { nav(p.id); } }, icon(p.icon), h("span", {}, p.label));
         })),
-      model.user ? h("div", { class: "wb-user" }, h("span", { class: "wb-user__label" }, "Signed in as"), h("span", { class: "wb-user__email" }, model.user)) : null);
+      h("div", { class: "wb-side__foot" },
+        model.user ? h("div", { class: "wb-user" }, h("span", { class: "wb-user__label" }, "Signed in as"), h("span", { class: "wb-user__email" }, model.user)) : null,
+        h("button", { type: "button", class: "wb-about-link", onclick: function () { ui.about = true; render(); } }, icon("info"), h("span", {}, "About Prodtus One"))));
+  }
+  // Licence credits: X3, Boomerang, Hive and this workbench run on open-source software, unmodified.
+  var CREDITS = [
+    ["Prodtus One", "Appsmith Community Edition", "Apache License 2.0", "https://github.com/appsmithorg/appsmith"],
+    ["X3", "Twenty", "GNU AGPL v3", "https://github.com/twentyhq/twenty"],
+    ["Boomerang", "OpenGTM", "GNU AGPL v3", "https://github.com/debpalash/OpenGTM"],
+    ["Hive", "n8n", "Sustainable Use License", "https://github.com/n8n-io/n8n"],
+  ];
+  function aboutBox() {
+    if (!ui.about) return null;
+    var close = function () { ui.about = false; render(); };
+    return h("div", { class: "wb-modal-back", onkeydown: function (e) { if (e.key === "Escape") close(); } },
+      h("div", { class: "wb-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "wb-about-title" },
+        h("h2", { class: "wb-h2", id: "wb-about-title" }, "About Prodtus One"),
+        h("p", {}, "Prodtus One brings the CRM, prospecting, scoring, signals and outbound into one place. It is built on these open-source projects, used unmodified under their licences:"),
+        h("ul", { class: "wb-credits" }, CREDITS.map(function (c) {
+          return h("li", {}, h("strong", {}, c[0]), " is built on ", extLink(c[3], c[1]), " (" + c[2] + ").");
+        })),
+        h("p", { class: "wb-meta" }, "Source code for each project is available at the links above."),
+        h("div", { class: "wb-actions" }, h("button", { class: "pt-btn pt-btn--secondary", type: "button", onclick: close, autofocus: true }, "Close"))));
   }
   function head(overline, title, sub, right) {
     return h("div", { class: "wb-head" },
@@ -301,19 +323,19 @@
     }));
   }
   function conflictList(items, withActions) {
-    if (!items.length) return empty("No field conflicts", "When a source disagrees with a value already in Twenty, it is logged here and Twenty is left alone.");
+    if (!items.length) return empty("No field conflicts", "When a source disagrees with a value already in X3, it is logged here and X3 is left alone.");
     return h("ul", { class: "wb-list" }, items.map(function (c) {
       return h("li", {},
         h("div", {},
           h("div", { class: "wb-cell-main" }, c.field + " on ", c.recordUrl ? extLink(c.recordUrl, "this company") : c.entityType),
-          h("div", { class: "wb-cell-sub" }, "In Twenty: “" + (c.current || "") + "” · " + (SOURCES[c.source] || c.source) + " says: “" + (c.proposed || "") + "”"),
+          h("div", { class: "wb-cell-sub" }, "In X3: “" + (c.current || "") + "” · " + (SOURCES[c.source] || c.source) + " says: “" + (c.proposed || "") + "”"),
           h("div", { class: "wb-cell-sub" }, when(c.createdAt))),
         withActions && c.status === "open" ? h("div", { class: "wb-actions" },
           btn("Keep CRM value", function () { act("conflict.resolve", c.id, { decision: "keep_current" }); }),
           c.canApply ? btn("Use new value", function () {
             act("conflict.resolve", c.id, { decision: "apply_proposed" }, { confirm: {
-              title: "Change " + c.field + " in Twenty?",
-              body: "This replaces “" + c.current + "” with “" + c.proposed + "” on the company in Twenty. It is checked against the current value first and recorded with your name.",
+              title: "Change " + c.field + " in X3?",
+              body: "This replaces “" + c.current + "” with “" + c.proposed + "” on the company in X3. It is checked against the current value first and recorded with your name.",
               label: "Change it" } });
           }) : null) : status(c.status));
     }));
@@ -325,7 +347,7 @@
   VIEWS.overview = function (d) {
     var maxDay = Math.max.apply(null, [1].concat(d.chart.map(function (b) { return b.succeeded + b.failed + b.review; })));
     return h("div", {},
-      head("Today", "Overview", "Live numbers from Twenty and the integration log. Nothing here is sample data.",
+      head("Today", "Overview", "Live numbers from X3 and the integration log. Nothing here is sample data.",
         h("span", { class: "wb-meta" }, "Updated ", when(d.generatedAt))),
       h("div", { class: "wb-grid wb-grid--kpi" }, d.kpis.map(function (k) {
         return h("div", { class: "wb-kpi" },
@@ -367,7 +389,7 @@
           })) : empty("All syncs healthy", "Failed or stopped syncs appear here with a retry button."))),
       h("section", { class: "wb-section" },
         h("h2", { class: "wb-h2" }, "Latest prospects"),
-        d.queues.recent.length ? prospectTable(d.queues.recent, false) : empty("No prospects yet", "Tick ready_to_sync on a row in the intake sheet, or approve a row in OpenGTM.")));
+        d.queues.recent.length ? prospectTable(d.queues.recent, false) : empty("No prospects yet", "Tick ready_to_sync on a row in the intake sheet, or approve a row in Boomerang.")));
   };
   function chartTitle(chart) {
     var ok = 0, bad = 0;
@@ -386,7 +408,7 @@
       { label: "Company", cell: subjectCell },
       { label: "Status", cell: function (p) { return [status(p.state), p.error ? h("div", { class: "wb-cell-sub" }, p.error) : null]; } },
       { label: "Received", cell: function (p) { return when(p.receivedAt); } },
-      { label: "Twenty", cell: function (p) { return p.companyUrl ? extLink(p.companyUrl, "Open") : h("span", { class: "wb-meta" }, "—"); } },
+      { label: "X3", cell: function (p) { return p.companyUrl ? extLink(p.companyUrl, "Open") : h("span", { class: "wb-meta" }, "—"); } },
       withActions ? { label: "Action", cell: function (p) {
         return p.canRelease ? btn("Retry", function () {
           act("event.release", p.key, {}, { confirm: { title: "Retry this sync?", body: "This clears the failed attempts so the next run tries again. Fix the cause first, or it will fail again.", label: "Retry" } });
@@ -402,12 +424,12 @@
     var count = function (k) { return k === "" ? null : k === "attention" ? attention : d.counts[k] || 0; };
     var search = h("input", { id: "q", type: "search", value: p.search || "", placeholder: "Company or domain" });
     var source = h("select", { id: "src" },
-      [["", "All sources"], ["google_sheets", "Sheets intake"], ["opengtm", "OpenGTM"]].map(function (o) { return h("option", { value: o[0], selected: (p.source || "") === o[0] || null }, o[1]); }));
+      [["", "All sources"], ["google_sheets", "Sheets intake"], ["opengtm", "Boomerang"]].map(function (o) { return h("option", { value: o[0], selected: (p.source || "") === o[0] || null }, o[1]); }));
     var apply = function (extra) { load(Object.assign({}, p, { search: search.value, source: source.value, offset: 0 }, extra || {})); };
     search.addEventListener("keydown", function (e) { if (e.key === "Enter") apply(); });
     source.addEventListener("change", function () { apply(); });
     return h("div", {},
-      head("Daily review", "Prospecting queue", "Everything that came in from the intake sheet and OpenGTM, with what happened to it."),
+      head("Daily review", "Prospecting queue", "Everything that came in from the intake sheet and Boomerang, with what happened to it."),
       h("div", { class: "wb-filters", role: "search" },
         h("div", { class: "wb-pills", role: "group", "aria-label": "Filter by status" }, states.map(function (s) {
           var c = count(s[0]);
@@ -420,7 +442,7 @@
       pager(d),
       h("div", { class: "wb-section wb-grid wb-grid--2" },
         h("section", { class: "wb-panel" }, h("h2", { class: "wb-h2" }, "Records waiting for review (" + d.review.length + ")"), reviewList(d.review, true),
-          h("p", { class: "wb-note" }, "Fix the row at its source (sheet or OpenGTM) so it syncs, then mark it resolved. Dismiss records you do not want in Twenty.")),
+          h("p", { class: "wb-note" }, "Fix the row at its source (sheet or Boomerang) so it syncs, then mark it resolved. Dismiss records you do not want in X3.")),
         h("section", { class: "wb-panel" }, h("h2", { class: "wb-h2" }, "Field conflicts (" + d.conflicts.length + ")"), conflictList(d.conflicts, true))));
   };
   function pager(d) {
@@ -445,14 +467,14 @@
       { label: "Last sync", cell: function (c) { return c.lastSyncAt ? [when(c.lastSyncAt), h("div", { class: "wb-cell-sub" }, SOURCES[c.lastSyncSource] || c.lastSyncSource)] : h("span", { class: "wb-meta" }, "Not synced by Prodtus"); } },
       { label: "Conflicts", num: true, cell: function (c) { return c.openConflicts ? status("open", String(c.openConflicts)) : "0"; } },
     ], d.items, { caption: "Accounts", onRow: function (c) { loadDetail(c.id); }, selected: function (c) { return c.id === ui.selected; } })
-      : empty("No accounts found", p.search ? "Nothing in Twenty matches that search." : "Twenty has no companies yet.");
+      : empty("No accounts found", p.search ? "Nothing in X3 matches that search." : "X3 has no companies yet.");
     return h("div", {},
-      head("Twenty CRM", "Accounts", "Companies in Twenty with where their data came from. Select one to see its contacts, provenance and history."),
+      head("X3 CRM", "Accounts", "Companies in X3 with where their data came from. Select one to see its contacts, provenance and history."),
       h("div", { class: "wb-filters", role: "search" }, h("label", { class: "pt-field", for: "q" }, "Search", search),
         btn("Search", function () { load({ search: search.value }); })),
       h("div", { class: "wb-split" },
         h("div", {}, list,
-          h("div", { class: "wb-pager" }, h("span", {}, fmtNum(d.total) + " companies in Twenty"),
+          h("div", { class: "wb-pager" }, h("span", {}, fmtNum(d.total) + " companies in X3"),
             h("div", { class: "wb-actions" },
               p.cursor ? btn("First page", function () { load({ search: p.search }); }) : null,
               d.nextCursor ? btn("Next page", function () { load({ search: p.search, cursor: d.nextCursor }); }) : null))),
@@ -470,13 +492,13 @@
       h("h2", { class: "wb-h2", id: "acc-h" }, c.name || c.domain),
       h("div", { class: "wb-actions", style: "margin-bottom:20px" },
         btn("Rescore ICP", function () { act("icp.rescore", c.id, {}); }),
-        safeUrl(c.url) ? h("a", { class: "pt-btn pt-btn--secondary wb-btn-sm", href: c.url, target: "_blank", rel: "noopener noreferrer" }, "Open in Twenty", h("span", { class: "sr-only" }, " (opens in a new tab)")) : null),
+        safeUrl(c.url) ? h("a", { class: "pt-btn pt-btn--secondary wb-btn-sm", href: c.url, target: "_blank", rel: "noopener noreferrer" }, "Open in X3", h("span", { class: "sr-only" }, " (opens in a new tab)")) : null),
       h("dl", { class: "wb-dl" },
         h("dt", {}, "Website"), h("dd", {}, c.domain || "—"),
         h("dt", {}, "Industry"), h("dd", {}, c.industry || "—"),
         h("dt", {}, "Employees"), h("dd", {}, c.employees === null ? "—" : fmtNum(c.employees)),
         h("dt", {}, "ICP score"), h("dd", {}, d.icp ? icpLine(d.icp) : "Not scored yet"),
-        h("dt", {}, "Source"), h("dd", {}, c.source ? (SOURCES[c.source] || c.source) + (c.sourceRef ? " · " + c.sourceRef : "") : "Entered in Twenty"),
+        h("dt", {}, "Source"), h("dd", {}, c.source ? (SOURCES[c.source] || c.source) + (c.sourceRef ? " · " + c.sourceRef : "") : "Entered in X3"),
         h("dt", {}, "Last enriched"), h("dd", {}, c.lastEnrichedAt ? when(c.lastEnrichedAt) : "—")),
       d.icp && d.icp.reasons && d.icp.reasons.length ? h("div", { class: "wb-section" }, h("h3", { class: "wb-h3" }, "Why this score"),
         h("ul", { class: "wb-list" }, d.icp.reasons.map(function (r) {
@@ -512,7 +534,7 @@
     var cats = Object.keys(d.counts || {});
     var body;
     if (!d.available) body = empty("Signals are not set up yet", d.message);
-    else if (!d.items.length) body = empty("No signals in this period", "Signals come from OpenGTM signal columns on approved rows (hiring, funding, launches). Widen the period or check the OpenGTM sync.");
+    else if (!d.items.length) body = empty("No signals in this period", "Signals come from Boomerang signal columns on approved rows (hiring, funding, launches). Widen the period or check the Boomerang sync.");
     else body = table([
       { label: "Signal", cell: function (s) { return [h("div", { class: "wb-cell-main" }, s.title), h("div", { class: "wb-cell-sub" }, s.category)]; } },
       { label: "Company", cell: function (s) { return [h("div", {}, s.company || "—"), h("div", { class: "wb-cell-sub" }, s.domain)]; } },
@@ -657,7 +679,7 @@
     var key = ui.params.workflow || "";
     return h("div", {},
       head("Operations", "Workflow centre", "What runs, when it last ran, and what needs a retry. Only the workflows listed here can be started from the workbench."),
-      h("div", { class: "wb-grid wb-grid--3" }, healthPill("Twenty CRM", hl.twenty), healthPill("Prodtus State sheet", hl.sheets), healthPill("OpenGTM", hl.opengtm)),
+      h("div", { class: "wb-grid wb-grid--3" }, healthPill("X3 CRM", hl.twenty), healthPill("Prodtus State sheet", hl.sheets), healthPill("Boomerang", hl.opengtm)),
       h("section", { class: "wb-section" }, h("h2", { class: "wb-h2" }, "Workflows"),
         h("div", { class: "wb-grid wb-grid--2" }, d.catalogue.map(function (w) {
           return h("div", { class: "wb-panel" },
@@ -688,7 +710,7 @@
           { label: "Started", cell: function (r) { return when(r.startedAt); } },
           { label: "Trigger", cell: function (r) { return r.trigger || "—"; } },
           { label: "Duration", num: true, cell: function (r) { return r.durationMs ? (r.durationMs / 1000).toFixed(1) + " s" : "—"; } },
-          { label: "n8n run", cell: function (r) { return r.execution ? h("span", { class: "wb-mono" }, "#" + r.execution) : "—"; } },
+          { label: "Hive run", cell: function (r) { return r.execution ? h("span", { class: "wb-mono" }, "#" + r.execution) : "—"; } },
         ], d.runs, { caption: "Recent runs" }) : empty("No runs yet", "Runs appear after the first scheduled or manual run.")));
   };
 
