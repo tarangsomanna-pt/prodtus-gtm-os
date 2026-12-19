@@ -2,23 +2,36 @@
 # Each hostname needs a DNS A record pointing at the VM's public IP before Caddy starts.
 # Every app port is bound to 127.0.0.1, so this file decides what the internet can reach.
 
-gtm.prodtus.com {
+# Prodtus One (workbench, Appsmith)
+one.prodtus.com {
 	reverse_proxy 127.0.0.1:8080
 }
 
-crm.prodtus.com {
+# X3 (CRM, Twenty)
+x3.prodtus.com {
 	reverse_proxy 127.0.0.1:3020
 }
 
-opengtm.prodtus.com {
+# Boomerang (prospecting and enrichment, OpenGTM)
+boomerang.prodtus.com {
 	reverse_proxy 127.0.0.1:3000
 }
 
+# Hive (automations, n8n): editor behind Hive's own login, plus the public webhooks.
+hive.prodtus.com {
+	reverse_proxy 127.0.0.1:5678
+}
+
+# Old names: permanent redirects until the old DNS records are removed.
+gtm.prodtus.com {
+	redir https://one.prodtus.com{uri} permanent
+}
+crm.prodtus.com {
+	redir https://x3.prodtus.com{uri} permanent
+}
+opengtm.prodtus.com {
+	redir https://boomerang.prodtus.com{uri} permanent
+}
 hooks.prodtus.com {
-	# Only the webhook paths are public. The n8n editor is reached over an SSH tunnel.
-	@hooks path /webhook/prodtus/gsheets-intake-v1 /webhook/prodtus/provider-events-v1
-	handle @hooks {
-		reverse_proxy 127.0.0.1:5678
-	}
-	respond 404
+	redir https://hive.prodtus.com{uri} 308
 }
