@@ -20,6 +20,13 @@ export type SheetsConfig = {
   baseUrl?: string;
   /** Static bearer token, used instead of a service account (tests, or a token minted elsewhere). */
   accessToken?: string;
+  /**
+   * Use the token of the VM's attached service account from the Google Compute Engine metadata
+   * server (no key file). The VM's access scopes must include the spreadsheets scope.
+   */
+  gceMetadata?: boolean;
+  /** Metadata server base, for tests. Defaults to http://169.254.169.254 */
+  metadataUrl?: string;
   http?: Http;
   now?: () => number;
 };
@@ -63,10 +70,22 @@ export class SheetsClient {
 
   private async accessToken(): Promise<string> {
     if (this.cfg.accessToken) return this.cfg.accessToken;
-    const sa = this.cfg.serviceAccount;
-    if (!sa) throw new Error("Sheets: no service account or access token configured");
     const nowS = Math.floor(this.now() / 1000);
     if (this.token && this.token.exp - 60 > nowS) return this.token.value;
+    if (this.cfg.gceMetadata) {
+      const base = (this.cfg.metadataUrl ?? "http://169.254.169.254").replace(/\/$/, "");
+      const res = await withRetry("google_oauth", this.http, {
+        method: "GET",
+        url: `${base}/computeMetadata/v1/instance/service-accounts/default/token`,
+        headers: { "metadata-flavor": "Google" },
+      });
+      if (res.status !== 200) throw new HttpError("google_oauth", res.status, "VM service account token request failed", false);
+      const j = parseJson<{ access_token: string; expires_in: number }>("google_oauth", res);
+      this.token = { value: j.access_token, exp: nowS + (j.expires_in ?? 300) };
+      return j.access_token;
+    }
+    const sa = this.cfg.serviceAccount;
+    if (!sa) throw new Error("Sheets: no service account or access token configured");
     const res = await withRetry("google_oauth", this.http, {
       method: "POST",
       url: sa.token_uri ?? "https://oauth2.googleapis.com/token",

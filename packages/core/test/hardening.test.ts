@@ -80,3 +80,29 @@ describe("pagination and rate limits", () => {
     await expect(scoreCompanies(deps(down), ICP_RULES_V1, {})).rejects.toThrow(/429/);
   });
 });
+
+describe("Sheets auth from the VM's service account (GOOGLE_AUTH=gce)", () => {
+  it("uses the metadata server token, caches it, and never needs a key file", async () => {
+    const calls: string[] = [];
+    let now = 1_000_000;
+    const http = async (req: any) => {
+      calls.push(`${req.method} ${req.url} ${req.headers?.["metadata-flavor"] ?? ""} ${req.headers?.authorization ?? ""}`);
+      if (req.url.includes("/computeMetadata/")) return { status: 200, text: JSON.stringify({ access_token: "vm-token", expires_in: 300 }), headers: {} };
+      return { status: 200, text: JSON.stringify({ sheets: [{ properties: { title: "audit_log", sheetId: 1 } }] }), headers: {} };
+    };
+    const s = new SheetsClient({ gceMetadata: true, metadataUrl: "http://md.test", baseUrl: "http://sheets.test", http, now: () => now });
+    await s.getSheets("sheet1");
+    await s.getSheets("sheet1");
+    expect(calls.filter((c) => c.includes("/computeMetadata/"))).toEqual(["GET http://md.test/computeMetadata/v1/instance/service-accounts/default/token Google "]);
+    expect(calls.filter((c) => c.includes("sheets.test")).every((c) => c.endsWith("Bearer vm-token"))).toBe(true);
+    now += 400_000; // past expiry: fetch a new token
+    await s.getSheets("sheet1");
+    expect(calls.filter((c) => c.includes("/computeMetadata/"))).toHaveLength(2);
+  });
+
+  it("is chosen by GOOGLE_AUTH=gce", async () => {
+    const { sheetsFrom } = await import("../src/runtime");
+    expect((sheetsFrom({ GOOGLE_AUTH: "gce" }) as any).cfg.gceMetadata).toBe(true);
+    expect((sheetsFrom({}) as any).cfg.gceMetadata).toBe(false);
+  });
+});

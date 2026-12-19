@@ -41,6 +41,7 @@ export function sheetsFrom(env: RuntimeEnv): SheetsClient {
   return new SheetsClient({
     serviceAccount: serviceAccountFromEnv(env),
     accessToken: env.GOOGLE_ACCESS_TOKEN || undefined,
+    gceMetadata: (env.GOOGLE_AUTH ?? "").toLowerCase() === "gce",
     baseUrl: env.GOOGLE_SHEETS_BASE_URL || undefined,
   });
 }
