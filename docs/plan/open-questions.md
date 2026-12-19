@@ -36,7 +36,7 @@ Questions were renumbered when asked; answers are filed against the questions be
 | Conflicts from the workbench (2) | Keep the option. | D3 unchanged. |
 | Workbench access (1) | Anyone the owner shares access with, during the pilot. | D2 unchanged; access is managed by sharing the Appsmith app. |
 | Trusting workbench users (11) | Accepted for the pilot. | Security review #1 stays an accepted risk until an auth proxy is added. |
-| Workbench URL (3) | prodtus.com. | deploy.md suggests `gtm.prodtus.com` (workbench), `crm.prodtus.com`, `hooks.prodtus.com`. |
+| Workbench URL (3) | prodtus.com. | deploy.md suggests `one.prodtus.com` (workbench), `x3.prodtus.com`, `hive.prodtus.com`. |
 | Hosting (10) | Still open: a host with a free trial, or the owner's own machine. | Pending. |
 
 ## Questions (as first asked)

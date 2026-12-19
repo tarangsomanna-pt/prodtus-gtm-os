@@ -57,7 +57,7 @@ own terminal instead: `gcloud compute ssh prodtus-gtm --zone <zone>` (gcloud cre
 key), or add your public key under the VM's **Edit → SSH keys**.
 
 ### A3. DNS (prodtus.com)
-A records to the external IP: `gtm` (workbench), `crm` (Twenty), `opengtm` (OpenGTM), `hooks`
+A records to the external IP: `one` (Prodtus One), `x3` (X3), `boomerang` (Boomerang), `hive` (Hive)
 (public webhooks only).
 
 ## Part B: on the VM

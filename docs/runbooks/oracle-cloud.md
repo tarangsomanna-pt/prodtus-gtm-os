@@ -114,8 +114,8 @@ turns on security updates.
 
 ### B2. Prodtus stack
 Follow [deploy.md](deploy.md) sections 2 and 3, with these values:
-- `N8N_WEBHOOK_URL=https://hooks.prodtus.com/`
-- `TWENTY_PUBLIC_URL=https://crm.prodtus.com`
+- `N8N_WEBHOOK_URL=https://hive.prodtus.com/`
+- `TWENTY_PUBLIC_URL=https://x3.prodtus.com`
 - `OPENGTM_URL=http://opengtm`
 
 Start it before OpenGTM, because it creates the `prodtus` Docker network.
@@ -139,7 +139,7 @@ Caddy gets the certificates once the DNS records from A4 resolve to the VM.
 
 ### B5. Check
 - `node scripts/health-check.mjs`: every line must say OK.
-- Open `https://gtm.prodtus.com` and `https://crm.prodtus.com`.
+- Open `https://one.prodtus.com` and `https://x3.prodtus.com`.
 - Run the synthetic checks in [deploy.md](deploy.md) section 4.
 - Set up backups ([backup-restore.md](backup-restore.md)). For a copy outside Oracle, also sync
   `backups/` to Google Drive or Object Storage.
