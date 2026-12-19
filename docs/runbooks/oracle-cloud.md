@@ -16,8 +16,12 @@ Oracle console, part B is what runs on the VM.
 - **arm64.** Every image is available for arm64 or builds on it:
   - Twenty, n8n, Appsmith CE, Postgres, Redis and nginx all publish official arm64 images.
   - Our n8n image was built and run for arm64.
-  - OpenGTM builds from source on the VM. Its base images (Go, Bun, Python, distroless) all have
-    arm64 builds, and its Go services build with CGO off, so nothing is tied to amd64.
+  - OpenGTM builds from source on the VM. Its migrate, API (with the web UI), worker and scheduler
+    images were built for arm64 under emulation on 2026-12-19. For the browser service, every
+    Python dependency ships linux-arm64 wheels, and its uv and Python base images are multi-arch.
+    Playwright supports Chromium on Linux arm64. That build couldn't finish in the test sandbox,
+    whose network blocks GitHub's container-blob host, so it is the one piece first built for real
+    on the VM.
   - Only Reacher, an optional email checker off by default, is amd64-only. Leave its profile off.
 - **Idle reclaim.** Oracle may reclaim an Always Free VM that is idle for 7 days. For A1 that means
   CPU (95th percentile), network and memory are all under 20%. At about 4 GB of 12 GB, memory stays

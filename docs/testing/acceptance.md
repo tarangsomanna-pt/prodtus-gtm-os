@@ -116,3 +116,17 @@ fake; unit tests 103; Outbound page checked in headless Chrome.
 | MCP | live | ✅ Twenty MCP answers on /mcp; read-only role created; key creation documented |
 | Runbooks | doc | ✅ deploy, backup/restore, troubleshooting, credential rotation, failed-event replay |
 | Known gaps | doc | ✅ [roadmap](../plan/roadmap.md) |
+
+## arm64 (Oracle Cloud Ampere A1), 2026-12-19
+Checked with QEMU emulation on an amd64 host:
+- Twenty v2.9.0, n8n 2.50.16, Appsmith CE v2.8.3, Postgres 16, Redis 7, nginx and Node 22 publish
+  official linux/arm64 images. Reacher v0.10.0, which is optional and off by default, is
+  amd64-only.
+- `prodtus/n8n` built for arm64. Inside it, `node` reported `arm64` and loaded `@prodtus/core`
+  (`DEFAULT_ICP_RULES.version` = `icp-v2`).
+- OpenGTM v4.1.0: the migrate, api (including the Bun web build), worker and scheduler targets
+  built for linux/arm64.
+- The OpenGTM browser service build stopped at pulling `ghcr.io/astral-sh/uv`, because the sandbox
+  network blocks GitHub's blob host. That is not an architecture problem: the uv image is
+  multi-arch, and all 70 locked Python packages have linux-arm64 wheels. Confirm it with the first
+  real build on the VM.
