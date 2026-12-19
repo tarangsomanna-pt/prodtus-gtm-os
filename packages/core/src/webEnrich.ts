@@ -88,7 +88,7 @@ export function isFundingHeadline(title: string, companyName: string): boolean {
   if (!m) return false;
   const between = (m[2] ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (between.some((w) => !own.has(w))) return false;
-  const rest = `${m[3]} ${m[4] ?? ""}`;
+  const rest = `${m[3]}${m[4] ?? ""}`;
   return MONEY.test(m[4] ?? "") && !NOT_FUNDING.test(rest);
 }
 
