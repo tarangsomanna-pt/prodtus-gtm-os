@@ -1,0 +1,10 @@
+{
+  "name": "prodtus-mail-relay",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "mailparser": "3.15.6",
+    "nodemailer": "10.6.8",
+    "smtp-server": "3.22.1"
+  }
+}
