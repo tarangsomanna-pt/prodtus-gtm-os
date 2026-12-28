@@ -51,7 +51,14 @@ await step("one", async () => {
     const groups = (await call("GET", `/api/v1/workspaces/${w.id}/permissionGroups`)).data.data;
     const g = groups.find((x) => x.name.startsWith(admin ? "Administrator" : "App Viewer"));
     const inv = await call("POST", "/api/v1/users/invite", { json: { usernames: [email], permissionGroupId: g.id } });
-    if (!inv.data?.responseMeta?.success) throw new Error(`invite: ${JSON.stringify(inv.data?.responseMeta?.error ?? inv.data).slice(0, 200)}`);
+    if (!inv.data?.responseMeta?.success) {
+      // Already in the workspace with another role: change the role instead.
+      if (!/already been added/i.test(JSON.stringify(inv.data?.responseMeta?.error ?? ""))) throw new Error(`invite: ${JSON.stringify(inv.data?.responseMeta?.error ?? inv.data).slice(0, 200)}`);
+      const ch = await call("PUT", `/api/v1/workspaces/${w.id}/permissionGroup`, { json: { username: email, newPermissionGroupId: g.id } });
+      if (!ch.data?.responseMeta?.success) throw new Error(`role change: ${JSON.stringify(ch.data?.responseMeta?.error ?? ch.data).slice(0, 200)}`);
+      out.push(`${g.name} (changed)`);
+      continue;
+    }
     out.push(g.name);
   }
   return `${exists ? "existing account, " : "account created, "}role ${out.join(", ")}`;
