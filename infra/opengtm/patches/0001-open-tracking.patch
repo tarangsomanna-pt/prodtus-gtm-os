@@ -11,10 +11,18 @@ index 64a1257c..c6999688 100644
  	inbound := &outreachinbound.Handler{
  		Pool: pool, Secrets: local, Automations: cfg.Flags.AutomationsEnabled, Outreach: out, Executor: cfg.Executor,
 diff --git a/apps/backend-go/internal/api/outreach_coverage_test.go b/apps/backend-go/internal/api/outreach_coverage_test.go
-index d9e52157..b5a6b5ad 100644
+index d9e52157..90dd4acb 100644
 --- a/apps/backend-go/internal/api/outreach_coverage_test.go
 +++ b/apps/backend-go/internal/api/outreach_coverage_test.go
-@@ -95,6 +95,9 @@ func TestEveryOutreachRouteIsPortedOrRetained(t *testing.T) {
+@@ -8,6 +8,7 @@ import (
+ 	"log/slog"
+ 	"os"
+ 	"path/filepath"
++	"slices"
+ 	"sort"
+ 	"strings"
+ 	"testing"
+@@ -95,6 +96,9 @@ func TestEveryOutreachRouteIsPortedOrRetained(t *testing.T) {
  		t.Fatalf("missing Go draft editor: %s", editSequenceDraftPattern)
  	}
  	delete(ported, editSequenceDraftPattern)
@@ -24,37 +32,52 @@ index d9e52157..b5a6b5ad 100644
  	retained := readRetainedOutreach(t)
  	// POST /api/campaigns/generate moved to llmroutes.go (WP-LLMROUTES, behind GO_LLM_ROUTES_ENABLED).
  	for p := range llmRoutePatterns(t) {
-@@ -150,7 +153,7 @@ func TestEveryOutreachRouteHasFixtureOrIsRetained(t *testing.T) {
+@@ -150,7 +154,7 @@ func TestEveryOutreachRouteHasFixtureOrIsRetained(t *testing.T) {
  	retained := readRetainedOutreach(t)
  	rest := map[string]bool{}
  	for p := range ported {
 -		if !retained[p] {
-+		if !retained[p] && p != openTrackingPatterns[0] && p != openTrackingPatterns[1] {
++		if !retained[p] && !slices.Contains(openTrackingPatterns, p) {
  			rest[p] = true
  		}
  	}
 diff --git a/apps/backend-go/internal/api/outreachactions.go b/apps/backend-go/internal/api/outreachactions.go
-index 8811f105..71cab27d 100644
+index 8811f105..0d011db1 100644
 --- a/apps/backend-go/internal/api/outreachactions.go
 +++ b/apps/backend-go/internal/api/outreachactions.go
-@@ -50,6 +50,7 @@ func registerOutreachActions(r *httpx.Router, d Deps) {
+@@ -50,6 +50,10 @@ func registerOutreachActions(r *httpx.Router, d Deps) {
  	r.Handle("POST /api/outreach/sequences/{seq_id}/enroll", http.HandlerFunc(h.enroll), write...)
  	r.Handle("POST /api/outreach/sequences/{seq_id}/execute", http.HandlerFunc(h.execute), write...)
  	r.Handle("GET /api/outreach/sequences/{seq_id}/stats", http.HandlerFunc(h.stats), read...)
++	r.Handle("GET /api/outreach/performance/people", http.HandlerFunc(h.people), read...)
++	edit := append(append([]httpx.Middleware{}, read...), identity.RequireRole("tables.write", "editor", "admin")) // as enrolling a person
++	r.Handle("POST /api/outreach/sequences/{seq_id}/stop-person", http.HandlerFunc(h.stopPerson), edit...)
 +	r.Handle("GET /api/outreach/performance", http.HandlerFunc(h.performance), read...)
  	r.Handle("GET /api/outreach/sequences/{seq_id}/sends", http.HandlerFunc(h.sends), read...)
  }
  
+@@ -80,6 +84,10 @@ func (h actionRoutes) start(w http.ResponseWriter, r *http.Request) {
+ 		seqNotFound(w)
+ 		return
+ 	}
++	if hasPlaceholder(seq.Steps) {
++		httpx.Detail(w, http.StatusBadRequest, startNeedsText)
++		return
++	}
+ 	if h.d.Envelope == nil { // no master key: stored SMTP secrets cannot be decrypted
+ 		httpx.Detail(w, http.StatusServiceUnavailable, "Secrets are not configured")
+ 		return
 diff --git a/apps/backend-go/internal/api/outreachopens.go b/apps/backend-go/internal/api/outreachopens.go
 new file mode 100644
-index 00000000..f244558d
+index 00000000..0a0c2945
 --- /dev/null
 +++ b/apps/backend-go/internal/api/outreachopens.go
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,125 @@
 +package api
 +
 +import (
 +	"net/http"
++	"strings"
 +
 +	"github.com/jackc/pgx/v5"
 +
@@ -105,12 +128,82 @@ index 00000000..f244558d
 +	}
 +	httpx.WriteJSON(w, http.StatusOK, map[string]any{"sequences": out})
 +}
++
++const peoplePageMax = 500
++
++// people answers the enrolled people a page at a time (?after=<next>), with what each did.
++func (h actionRoutes) people(w http.ResponseWriter, r *http.Request) {
++	ws, ok := h.ws(w, r)
++	if !ok {
++		return
++	}
++	after, ok := queryInt(w, r, "after", 0, intp(0), nil)
++	if !ok {
++		return
++	}
++	var out []outreachstore.PersonPerformance
++	var next int
++	err := tenancy.InWorkspace(r.Context(), h.d.Pool, ws, func(tx pgx.Tx) (e error) {
++		out, next, e = outreachstore.PeoplePerformance(r.Context(), tx, ws, after, peoplePageMax)
++		return e
++	})
++	if err != nil {
++		h.fail(w, "people", err)
++		return
++	}
++	httpx.WriteJSON(w, http.StatusOK, map[string]any{"people": out, "next": next})
++}
++
++// stopPerson ends the remaining mails for one address of one sequence.
++func (h actionRoutes) stopPerson(w http.ResponseWriter, r *http.Request) {
++	ws, ok := h.ws(w, r)
++	if !ok {
++		return
++	}
++	var b struct {
++		Email  string `json:"email"`
++		Reason string `json:"reason"`
++	}
++	if !recordBodyLimit(w, r, &b, 4<<10) {
++		return
++	}
++	if !strings.Contains(b.Email, "@") || len(b.Email) > 320 || len(b.Reason) > 100 {
++		httpx.Detail(w, http.StatusUnprocessableEntity, "an email address and a reason of at most 100 characters are required")
++		return
++	}
++	ctx, id := r.Context(), r.PathValue("seq_id")
++	var n int64
++	var exists bool
++	err := tenancy.InWorkspace(ctx, h.d.Pool, ws, func(tx pgx.Tx) (e error) {
++		if exists, e = outreachstore.SequenceExists(ctx, tx, ws, id); e != nil || !exists {
++			return e
++		}
++		n, e = outreachstore.StopPerson(ctx, tx, ws, id, b.Email, b.Reason)
++		return e
++	})
++	if err != nil {
++		h.fail(w, "stop person", err)
++		return
++	}
++	if !exists {
++		seqNotFound(w)
++		return
++	}
++	httpx.WriteJSON(w, http.StatusOK, map[string]int64{"stopped": n})
++}
++
++const startNeedsText = "A mail in this sequence still has [Placeholder] text. Write the real message first."
++
++// hasPlaceholder reports unfinished text in a sequence's stored steps.
++func hasPlaceholder(steps []byte) bool {
++	return strings.Contains(strings.ToLower(string(steps)), "[placeholder")
++}
 diff --git a/apps/backend-go/internal/api/outreachopens_integration_test.go b/apps/backend-go/internal/api/outreachopens_integration_test.go
 new file mode 100644
-index 00000000..a5e050a1
+index 00000000..3ac815cc
 --- /dev/null
 +++ b/apps/backend-go/internal/api/outreachopens_integration_test.go
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,81 @@
 +//go:build integration
 +
 +package api
@@ -119,6 +212,8 @@ index 00000000..a5e050a1
 +	"net/http"
 +	"strings"
 +	"testing"
++
++	"github.com/debpalash/OpenGTM/apps/backend-go/internal/config"
 +)
 +
 +func TestOpenPixelRoute(t *testing.T) {
@@ -154,6 +249,42 @@ index 00000000..a5e050a1
 +		t.Fatalf("status changed to %s", st)
 +	}
 +}
++
++func TestPerformanceRoutesAndPlaceholderGuard(t *testing.T) {
++	e := newOactEnv(t, nil, config.OutreachSettings{})
++	e.configureSMTP(true)
++	for _, p := range []string{"/api/outreach/performance", "/api/outreach/performance/people"} {
++		if c, _, _ := e.as("", "", "GET", p, ""); c != 401 {
++			t.Errorf("%s without sign-in: %d", p, c)
++		}
++		if c, _, raw := e.as("erin", "", "GET", p, ""); c != 200 || !strings.Contains(raw, "seq-out-a-01") || strings.Contains(raw, "seq-out-b-01") {
++			t.Errorf("%s: %d %s", p, c, raw)
++		}
++	}
++	stop := func(who, seq, body string) (int, string) {
++		c, _, raw := e.as(who, "", "POST", "/api/outreach/sequences/"+seq+"/stop-person", body)
++		return c, raw
++	}
++	if c, _ := stop("", "seq-out-a-01", `{"email":"a@b.example"}`); c != 401 {
++		t.Errorf("stop without sign-in: %d", c)
++	}
++	if c, raw := stop("erin", "seq-out-a-01", `{"email":"nobody@example.com","reason":"x"}`); c != 200 || !strings.Contains(raw, `"stopped":0`) {
++		t.Errorf("stop: %d %s", c, raw)
++	}
++	if c, _ := stop("erin", "seq-out-a-01", `{"email":"nope"}`); c != 422 {
++		t.Errorf("stop without an address: %d", c)
++	}
++	if c, _ := stop("erin", "seq-out-b-01", `{"email":"a@b.example"}`); c != 404 {
++		t.Errorf("another workspace's sequence: %d", c)
++	}
++	ownerExec(t, `UPDATE outreach_sequences SET steps='[{"step_number":0,"subject":"[Placeholder subject]","body_html":"x","delay_hours":0}]' WHERE id='seq-out-a-01'`)
++	if c, _, raw := e.as("alice", "", "POST", "/api/outreach/sequences/seq-out-a-01/start", ""); c != 400 || !strings.Contains(raw, "Placeholder") {
++		t.Errorf("start with unfinished text: %d %s", c, raw)
++	}
++	if s := e.status("seq-out-a-01"); s != "draft" {
++		t.Errorf("status %s", s)
++	}
++}
 diff --git a/apps/backend-go/internal/api/outreachpublic.go b/apps/backend-go/internal/api/outreachpublic.go
 index 7cc546e5..5557d94f 100644
 --- a/apps/backend-go/internal/api/outreachpublic.go
@@ -167,25 +298,28 @@ index 7cc546e5..5557d94f 100644
  	r.Handle("POST /api/outreach/unsubscribe", http.HandlerFunc(h.unsubscribe))
  	r.Handle("POST /api/outreach/webhooks/bounce", http.HandlerFunc(h.bounce))
 diff --git a/apps/backend-go/internal/api/outreachscaffold_test.go b/apps/backend-go/internal/api/outreachscaffold_test.go
-index 54ec9bf2..d683a9c6 100644
+index 54ec9bf2..98e5de7d 100644
 --- a/apps/backend-go/internal/api/outreachscaffold_test.go
 +++ b/apps/backend-go/internal/api/outreachscaffold_test.go
-@@ -12,6 +12,9 @@ import (
+@@ -12,6 +12,10 @@ import (
  // The sequence draft editor was added after the original 22 routes were ported.
  const editSequenceDraftPattern = "PUT /api/outreach/sequences/{seq_id}/draft"
  
 +// openTrackingPatterns are the open-tracking additions; Python never had them, so no recorded fixture exists.
-+var openTrackingPatterns = []string{"GET /api/outreach/open/{token}", "GET /api/outreach/performance"}
++var openTrackingPatterns = []string{"GET /api/outreach/open/{token}", "GET /api/outreach/performance",
++	"GET /api/outreach/performance/people", "POST /api/outreach/sequences/{seq_id}/stop-person"}
 +
  var outreachPatterns = map[string]bool{
  	"GET /api/outreach/sequences":                   true,
  	"POST /api/outreach/sequences":                  true,
-@@ -36,6 +39,8 @@ var outreachPatterns = map[string]bool{
+@@ -36,6 +40,10 @@ var outreachPatterns = map[string]bool{
  	"GET /api/outreach/unsubscribe":                 true,
  	"POST /api/outreach/unsubscribe":                true,
  	"POST /api/outreach/webhooks/bounce":            true,
 +	openTrackingPatterns[0]:                         true,
 +	openTrackingPatterns[1]:                         true,
++	openTrackingPatterns[2]:                         true,
++	openTrackingPatterns[3]:                         true,
  }
  
  func outreachDeps(pg, on bool) Deps {
@@ -275,10 +409,10 @@ index 1fc53720..dfc726af 100644
  		release()
 diff --git a/apps/backend-go/internal/outreachsend/opens_integration_test.go b/apps/backend-go/internal/outreachsend/opens_integration_test.go
 new file mode 100644
-index 00000000..2e025ad3
+index 00000000..d0ca74b3
 --- /dev/null
 +++ b/apps/backend-go/internal/outreachsend/opens_integration_test.go
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,89 @@
 +//go:build integration
 +
 +package outreachsend
@@ -350,6 +484,19 @@ index 00000000..2e025ad3
 +			len(p[0].Mails) != 1 || p[0].Mails[0] != (outreachstore.StepPerformance{StepNumber: 0, Sent: 1, Opened: 1}) {
 +			t.Errorf("performance %+v err=%v", p, err)
 +		}
++		pp, next, err := outreachstore.PeoplePerformance(ctx, tx, e.ws, 0, 10)
++		if err != nil || next != 0 || len(pp) != 1 || pp[0].Email != "ann@example.com" || pp[0].Status != "scheduled" ||
++			pp[0].Sent != 1 || pp[0].Opened != 1 || pp[0].OpenedAt == nil || pp[0].RepliedAt != nil {
++			t.Errorf("people %+v next=%d err=%v", pp, next, err)
++		}
++		for i, want := range []int64{1, 0} { // stopping twice changes nothing the second time
++			if n, err := outreachstore.StopPerson(ctx, tx, e.ws, "seq-1", " Ann@Example.com ", "replied on LinkedIn"); err != nil || n != want {
++				t.Errorf("stop %d: %d %v", i, n, err)
++			}
++		}
++		if en, _ := outreachstore.GetEnrollment(ctx, tx, 1); en.Status != "completed" || en.Error != "stopped:replied on LinkedIn" {
++			t.Errorf("enrolment %+v", en)
++		}
 +		if p, err := outreachstore.Performance(ctx, tx, "someone-else"); err != nil || len(p) != 0 {
 +			t.Errorf("another workspace sees %+v err=%v", p, err)
 +		}
@@ -357,16 +504,19 @@ index 00000000..2e025ad3
 +}
 diff --git a/apps/backend-go/internal/outreachstore/opens.go b/apps/backend-go/internal/outreachstore/opens.go
 new file mode 100644
-index 00000000..5400cecf
+index 00000000..043b269a
 --- /dev/null
 +++ b/apps/backend-go/internal/outreachstore/opens.go
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,152 @@
 +package outreachstore
 +
 +import (
 +	"context"
++	"time"
 +
 +	"github.com/jackc/pgx/v5"
++
++	"github.com/debpalash/OpenGTM/apps/backend-go/internal/emailnorm"
 +)
 +
 +// MarkSendOpened stamps opened_at once. The status is left alone: every sending
@@ -374,7 +524,7 @@ index 00000000..5400cecf
 +// is a mail scanner, not a reader, and a send that is not out yet has no reader.
 +func MarkSendOpened(ctx context.Context, tx pgx.Tx, wsID, idemKey string) (bool, error) {
 +	tag, err := tx.Exec(ctx, `UPDATE outreach_sends SET opened_at=now(), updated_at=now()
-+	  WHERE workspace_id=$1 AND idempotency_key=$2 AND status='sent' AND opened_at IS NULL
++	  WHERE workspace_id=$1 AND idempotency_key=$2 AND status IN ('sent','replied') AND opened_at IS NULL
 +	    AND sent_at <= now() - interval '10 seconds'`, wsID, idemKey)
 +	return err == nil && tag.RowsAffected() > 0, err
 +}
@@ -455,6 +605,60 @@ index 00000000..5400cecf
 +		}
 +	}
 +	return out, rows.Err()
++}
++
++// PersonPerformance is one enrolled person of one sequence, for tools that react to what they do.
++type PersonPerformance struct {
++	SequenceID string     `json:"sequence_id"`
++	PersonID   string     `json:"person_id"`
++	Email      string     `json:"email"`
++	Status     string     `json:"status"` // the enrolment status: pending, scheduled, replied, completed, ...
++	Reason     string     `json:"reason"`
++	Sent       int        `json:"sent"`
++	Opened     int        `json:"opened"` // mails opened, not loads
++	LastSentAt *time.Time `json:"last_sent_at"`
++	OpenedAt   *time.Time `json:"opened_at"` // latest first open
++	RepliedAt  *time.Time `json:"replied_at"`
++	BouncedAt  *time.Time `json:"bounced_at"`
++}
++
++// PeoplePerformance lists enrolled people by enrolment id, after afterID, at most limit.
++// next is the last id returned, 0 on the last page.
++func PeoplePerformance(ctx context.Context, tx pgx.Tx, wsID string, afterID, limit int) (out []PersonPerformance, next int, err error) {
++	rows, err := tx.Query(ctx, `SELECT e.id, e.sequence_id, coalesce(e.person_entity_id,''), e.to_email_snapshot, coalesce(e.status,''), coalesce(e.error,''),
++	    coalesce(x.sent,0), coalesce(x.opened,0), x.sent_at, x.opened_at, x.replied_at, x.bounced_at
++	  FROM outreach_enrollments e LEFT JOIN LATERAL (
++	    SELECT count(s.sent_at) AS sent, count(s.opened_at) AS opened, max(s.sent_at) AS sent_at, max(s.opened_at) AS opened_at,
++	      min(s.replied_at) AS replied_at, min(s.bounced_at) AS bounced_at
++	    FROM outreach_sends s WHERE s.workspace_id=e.workspace_id AND s.enrollment_id=e.id) x ON true
++	  WHERE e.workspace_id=$1 AND e.id>$2 ORDER BY e.id LIMIT $3`, wsID, afterID, limit)
++	if err != nil {
++		return nil, 0, err
++	}
++	defer rows.Close()
++	out = []PersonPerformance{}
++	last := 0
++	for rows.Next() {
++		var p PersonPerformance
++		if err := rows.Scan(&last, &p.SequenceID, &p.PersonID, &p.Email, &p.Status, &p.Reason, &p.Sent, &p.Opened,
++			&p.LastSentAt, &p.OpenedAt, &p.RepliedAt, &p.BouncedAt); err != nil {
++			return nil, 0, err
++		}
++		out = append(out, p)
++	}
++	if len(out) == limit {
++		next = last
++	}
++	return out, next, rows.Err()
++}
++
++// StopPerson ends the remaining mails of one sequence for an address, because the person answered or
++// was dropped somewhere else (LinkedIn, a call). Nothing is suppressed. Repeating it changes nothing.
++func StopPerson(ctx context.Context, tx pgx.Tx, wsID, seqID, email, reason string) (int64, error) {
++	tag, err := tx.Exec(ctx, `UPDATE outreach_enrollments SET status='completed', error=$4
++	  WHERE workspace_id=$1 AND sequence_id=$2 AND to_email_snapshot=$3 AND status IN ('pending','scheduled')`,
++		wsID, seqID, emailnorm.Normalize(email), "stopped:"+reason)
++	return tag.RowsAffected(), err
 +}
 diff --git a/apps/backend-go/internal/outreachstore/sends.go b/apps/backend-go/internal/outreachstore/sends.go
 index 4270377e..9629d56d 100644

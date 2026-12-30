@@ -25,7 +25,11 @@ not a fork: `infra/opengtm/patches/0001-open-tracking.patch` for v4.1.0, applied
 - the public route `GET /api/outreach/open/{token}`, which stamps `outreach_sends.opened_at` once. The
   send's status stays `sent`, because every sending limit counts that status;
 - campaign tags on links to our own sites (`OUTREACH_UTM_HOSTS`), for Google Analytics;
-- `GET /api/outreach/performance`: sent, opened, replied, bounced and failed per mail and per sequence.
+- `GET /api/outreach/performance`: sent, opened, replied, bounced and failed per mail and per sequence, and
+  `/performance/people`: what each enrolled person did, so tasks can react to it;
+- `POST /api/outreach/sequences/{id}/stop-person`: ends one person's remaining mails when they answered on
+  LinkedIn or by phone;
+- a refusal to start a sequence whose text still contains `[Placeholder`.
 
 Reply detection was already in Boomerang (IMAP polling); a reply stops the remaining mails.
 
