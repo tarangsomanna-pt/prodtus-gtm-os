@@ -31,7 +31,7 @@ const OPEN_ENROLMENT = new Set(["PLANNED", "ACTIVE", "PAUSED"]);
 /** The X3 objects this flow uses, over the same REST API and key as TwentyClient. */
 const ONE = { gtmCampaigns: "GtmCampaign", gtmCampaignSteps: "GtmCampaignStep", gtmEnrolments: "GtmEnrolment", signals: "Signal", companies: "Company", people: "Person", tasks: "Task", taskTargets: "TaskTarget" } as const;
 type Plural = keyof typeof ONE;
-class X3 {
+export class X3 {
   writes = 0;
   constructor(private readonly deps: ProcessDeps, private readonly maxWrites: number, private readonly paceMs: number) {}
   private async call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
@@ -80,6 +80,10 @@ type Sequence = { id: string; name: string; description?: string; status: string
 export type BoomerangPerson = { sequence_id: string; email: string; status: string; reason: string; sent: number; opened: number; opened_at: string | null; replied_at: string | null; bounced_at: string | null };
 
 /** Boomerang's outreach API. There is deliberately no method that starts a sequence. */
+export interface BoomerangSequenceResult {
+  id: string; status: string; enrolled: number; opened: number; replied: number;
+  mails: Array<{ step_number: number; sent: number; opened: number; replied: number; bounced: number; failed: number }>;
+}
 export class BoomerangOutreach {
   private readonly client: OpenGtmClient;
   private readonly http: Http;
@@ -101,6 +105,15 @@ export class BoomerangOutreach {
   }
   createDraft(body: Record<string, unknown>) { return this.call<Sequence>("POST", "/api/outreach/sequences", body); }
   /** Undefined until the open-tracking patch is on the server. */
+  /** Per sequence and mail. Undefined while this Boomerang build has no results page yet. */
+  async performance(): Promise<BoomerangSequenceResult[] | undefined> {
+    try {
+      return (await this.call<{ sequences: BoomerangSequenceResult[] }>("GET", "/api/outreach/performance")).sequences;
+    } catch (e) {
+      if (e instanceof HttpError && [404, 405].includes(e.status)) return undefined;
+      throw e;
+    }
+  }
   async people(): Promise<BoomerangPerson[] | undefined> {
     const out: BoomerangPerson[] = [];
     try {
@@ -215,6 +228,17 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
     }
   });
   if (mail) await attempt("Boomerang results", async () => { mailPeople = await mail.people(); });
+  // The Campaigns page reads these from X3, so opening it never uses up Boomerang's five sign-ins a minute.
+  if (mail && mailPeople) await attempt("Email results", async () => {
+    const results = await mail.performance();
+    for (const c of campaigns) {
+      const q = results?.find((x) => x.id === sequenceOf.get(s(c.category))?.id);
+      if (!q) continue;
+      const want = JSON.stringify({ id: q.id, status: q.status, enrolled: q.enrolled, opened: q.opened, replied: q.replied, mails: q.mails });
+      if (s(c.emailResults) === want && now.getTime() - Date.parse(s(c.emailResultsAt)) < 3_600_000) continue;
+      await x3.patch("gtmCampaigns", c, { emailResults: want, emailResultsAt: now.toISOString() });
+    }
+  });
 
   const companyById = new Map(companies.map((c) => [c.id, c]));
   const personById = new Map(people.map((p) => [p.id, p]));

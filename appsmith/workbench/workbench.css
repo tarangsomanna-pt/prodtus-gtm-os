@@ -57,8 +57,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .wb-section { margin-top: var(--space-8); }
 .wb-panel { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-6); }
 .wb-grid { display: grid; gap: var(--space-4); }
+.wb-grid > * { min-width: 0; }
 .wb-grid--kpi { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-.wb-grid--2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+.wb-grid--2 { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
 .wb-grid--3 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 .wb-split { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
 @media (max-width: 1099px) { .wb-split { grid-template-columns: 1fr; } }

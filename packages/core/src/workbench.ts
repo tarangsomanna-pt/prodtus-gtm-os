@@ -12,6 +12,7 @@ import { latestScores, parseIcpReasons, scoreCompanies } from "./icpScoring";
 import { DEFAULT_FOOTER, type OutboundConfig } from "./outbound";
 import { contactSummary, crmCreateCompany, crmCreatePerson, crmUpdate, fieldValues, noteCreate, noteItem } from "./crm";
 import { createDraft, outboundView, outreachAction, suppressionAction } from "./outboundActions";
+import { campaignsView } from "./gtmCampaigns";
 
 /**
  * Read models and operator actions for the Appsmith workbench (Phase 4).
@@ -31,6 +32,9 @@ export const WORKFLOW_CATALOGUE: WorkflowInfo[] = [
   { key: "gsheets_reconcile_v1", name: "Sheets reconciliation", trigger: "Every 15 minutes", runnable: true, description: "Re-sends ready rows the relay missed and retries failed ones. Never duplicates." },
   { key: "opengtm_prospect_sync_v1", name: "Boomerang sync", trigger: "Every 10 minutes", runnable: true, description: "Approved Boomerang rows fill empty fields in X3, with provenance." },
   { key: "icp_scoring_v1", name: "ICP scoring", trigger: "Every hour", runnable: true, description: "Scores every account against the versioned ICP rules, with reasons, and writes the score to X3." },
+  { key: "gtm_flow_v1", name: "GTM flow", trigger: "Every 10 minutes", runnable: false, description: "Ages signals, creates companies from them, lines people up in campaigns, creates LinkedIn, WhatsApp and call tasks, and copies email results from Boomerang." },
+  { key: "gtm_signal_finder_v1", name: "Signal finder", trigger: "Every 6 hours", runnable: false, description: "Reads free news feeds for UAE and India funding, leadership, launch and expansion news." },
+  { key: "boomerang_enrichment_v1", name: "Company enrichment", trigger: "Every 5 minutes", runnable: false, description: "Runs X3 companies through Boomerang's free sources and fills empty X3 fields." },
   { key: "provider_event_ingestion_v1", name: "Email provider events", trigger: "Provider webhook, per event", runnable: false, description: "Delivery, bounce, complaint and unsubscribe events update messages and the do-not-contact list." },
   { key: "global_error_handler_v1", name: "Error handler", trigger: "When any workflow fails", runnable: false, description: "Records crashed runs so they show here." },
 ];
@@ -137,7 +141,7 @@ export type ViewRequest = { view: string; params?: Record<string, unknown> };
 export type ViewContext = { now?: Date; openGtmConfigured?: boolean; intakeSheetsConfigured?: boolean; outbound?: OutboundConfig };
 
 const ViewRequestSchema = z.object({
-  view: z.enum(["overview", "prospects", "accounts", "account", "contacts", "contact", "search", "signals", "workflows", "outbound"]),
+  view: z.enum(["overview", "prospects", "accounts", "account", "contacts", "contact", "search", "signals", "workflows", "outbound", "campaigns"]),
   params: z.record(z.unknown()).optional(),
 });
 
@@ -173,6 +177,8 @@ export async function workbenchView(deps: ProcessDeps, req: unknown, ctx: ViewCo
       return { ok: true, view, generatedAt, ...(await signals(deps, params, now)) };
     case "outbound":
       return { ok: true, view, generatedAt, ...(await outboundView(deps, params, ctx.outbound ?? NO_OUTBOUND)) };
+    case "campaigns":
+      return { ok: true, view, generatedAt, ...(await campaignsView(deps, params)) };
     case "workflows":
       return { ok: true, view, generatedAt, ...(await workflows(deps, params, now, ctx)) };
   }

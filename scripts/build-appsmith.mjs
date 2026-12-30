@@ -34,6 +34,7 @@ const PAGES = [
   { name: "Companies", slug: "companies", view: "accounts", detail: "account" },
   { name: "Contacts", slug: "contacts", view: "contacts", detail: "contact" },
   { name: "Signals", slug: "signals", view: "signals" },
+  { name: "Campaigns", slug: "campaigns", view: "campaigns" },
   { name: "Outbound", slug: "outbound", view: "outbound" },
   { name: "Workflow centre", slug: "workflow-centre", view: "workflows" },
 ];

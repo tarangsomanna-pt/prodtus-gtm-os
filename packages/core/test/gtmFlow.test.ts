@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STATE_TABS, SheetsClient, StateStore, TwentyClient, ageSignal, categoriesOf, companySiteInArticle, emailBelongsTo, eventDate, mailsFor, peopleOn, runGtmFlow, runGtmSignalFinder, signalFromNews, type Fetcher, type ProcessDeps } from "../src/index";
+import { STATE_TABS, SheetsClient, StateStore, TwentyClient, ageSignal, categoriesOf, companySiteInArticle, emailBelongsTo, eventDate, mailsFor, peopleOn, runGtmFlow, runGtmSignalFinder, signalFromNews, workbenchView, type Fetcher, type ProcessDeps } from "../src/index";
 // @ts-expect-error plain JS test support
 import { createSheetsEmulator } from "./support/sheets-emulator.mjs";
 // @ts-expect-error plain JS test support
@@ -48,7 +48,7 @@ describe("contacts on the company's own site", () => {
 });
 
 function mailFake() {
-  const sequences: any[] = [], people: any[] = [], saved: any[] = [], stops: any[] = [], paths: string[] = [];
+  const sequences: any[] = [], people: any[] = [], saved: any[] = [], stops: any[] = [], paths: string[] = [], perf: Record<string, any> = {};
   const opt = { patched: true, admin: true, down: false };
   const json = (status: number, b: unknown) => ({ status, text: JSON.stringify(b), headers: {} });
   const http = async (req: any) => {
@@ -59,13 +59,14 @@ function mailFake() {
     const b = req.body ? JSON.parse(req.body) : undefined;
     if (p === "/api/outreach/sequences" && req.method === "GET") return json(200, sequences);
     if (p === "/api/outreach/sequences") { if (!opt.admin) return json(403, {}); const q = { id: `q${sequences.length + 1}`, status: "draft", ...b }; sequences.push(q); return json(201, q); }
+    if (p === "/api/outreach/performance") return json(200, { sequences: sequences.map((q) => ({ id: q.id, name: q.name, status: q.status, steps: 4, ...(perf[q.id] ?? { enrolled: 0, opened: 0, replied: 0, mails: [] }) })) });
     if (p === "/api/outreach/performance/people") return opt.patched ? json(200, { people, next: 0 }) : json(404, {});
     if (p === "/api/records/person") { saved.push(b); return json(201, { id: `bp${saved.length}` }); }
     if (p === "/api/records/person/enroll") { people.push({ sequence_id: b.sequence_id, email: saved[Number(b.ids[0].slice(2)) - 1].person.email, status: "pending", reason: "", sent: 0, opened: 0, opened_at: null, replied_at: null, bounced_at: null }); return json(200, { enrolled: 1, skipped: [] }); }
     if (p.endsWith("/stop-person")) { stops.push(b); for (const x of people) if (x.email === b.email) x.status = "completed"; return json(200, { stopped: 1 }); }
     return json(500, {});
   };
-  return { http, sequences, people, saved, stops, paths, opt };
+  return { http, perf, sequences, people, saved, stops, paths, opt };
 }
 
 function world() {
@@ -228,5 +229,25 @@ describe("signal finder", () => {
     const run = () => runGtmSignalFinder(w.deps, { feeds: [{ name: "Feed", url: "https://feed.example/" }], fetcher, now: () => new Date("2026-12-31T06:00:00Z") });
     expect((await run()).signals).toEqual(["Nimbus (FUNDING, nimbus.example)", "Zentrix (FUNDING, website needed)"]);
     expect((await run()).created).toBe(0);
+  });
+
+  it("shows one page of results: emails per mail, manual tasks and people", async () => {
+    const w = world();
+    const c = await w.company("Acme"); await w.person("Asha", c.id); w.signal("s1", { companyId: c.id });
+    await w.run({ maxWrites: 500 }); w.activate("FUNDED"); await w.run();
+    w.clock.at = "2027-01-01"; await w.run();
+    const q = w.b.sequences.find((x) => x.description.includes("FUNDED"));
+    w.b.perf[q.id] = { enrolled: 1, opened: 1, replied: 0, mails: [{ step_number: 1, sent: 4, opened: 2, replied: 1, bounced: 1, failed: 0 }] };
+    w.all(w.tw.tasks)[0].prodtusOutcome = "CONNECTED"; w.all(w.tw.tasks)[0].status = "DONE";
+    await w.run();
+    const logins = w.b.paths.length;
+    const v: any = await workbenchView(w.deps, { view: "campaigns" });
+    expect(w.b.paths.length).toBe(logins); // read from X3 only
+    expect(v).toMatchObject({ ok: true, available: true, siteVisits: null, totals: { active: 1, sent: 4, opened: 2, bounced: 1 } });
+    const f = v.campaigns[0];
+    expect(f).toMatchObject({ name: "Recently funded", status: "ACTIVE", people: { started: 1, active: 1 }, url: expect.stringMatching(/^https:\/\/x3\.example\.test\/object\/gtmCampaign\//) });
+    expect(f.email.mails).toEqual([{ mail: 1, sent: 0, opened: 0, replied: 0, bounced: 0 }, { mail: 2, sent: 4, opened: 2, replied: 1, bounced: 1 }, { mail: 3, sent: 0, opened: 0, replied: 0, bounced: 0 }, { mail: 4, sent: 0, opened: 0, replied: 0, bounced: 0 }]);
+    expect(f.channels[0]).toMatchObject({ channel: "LINKEDIN_CONNECT", done: 1, connected: 1 });
+    expect(v.people).toMatchObject([{ name: "Asha Test, Acme", status: "ACTIVE" }]);
   });
 });

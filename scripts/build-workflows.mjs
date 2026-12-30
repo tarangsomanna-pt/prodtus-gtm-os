@@ -425,24 +425,24 @@ const boomerangEnrich = {
   pinData: {},
 };
 
-/** A schedule plus a manual start into one bundled Code node. */
-const bundledJob = ({ key, prefix, every, interval, title, file, module, fn }) => {
+/** A schedule plus a manual start into one thin Code node; the logic is in the deployed @prodtus/core. */
+const job = ({ key, prefix, every, interval, title, file }) => {
   const id = (i) => `${prefix}-4000-8000-${String(i).padStart(12, "0")}`;
   return {
     id: IDS[key], name: key, active: false,
     nodes: [
       { id: id(1), name: every, type: "n8n-nodes-base.scheduleTrigger", typeVersion: 1.2, position: [0, 0], parameters: { rule: { interval: [interval] } } },
       { id: id(2), name: "Run now (manual)", type: "n8n-nodes-base.manualTrigger", typeVersion: 1, position: [0, 200], parameters: {} },
-      { id: id(3), name: title, type: "n8n-nodes-base.code", typeVersion: 2, position: [280, 100], parameters: { mode: "runOnceForAllItems", language: "javaScript", jsCode: code(file).replace("/*__BUNDLE__*/", () => bundleModule(module, fn)) } },
+      { id: id(3), name: title, type: "n8n-nodes-base.code", typeVersion: 2, position: [280, 100], parameters: { mode: "runOnceForAllItems", language: "javaScript", jsCode: code(file) } },
     ],
     connections: Object.fromEntries([every, "Run now (manual)"].map((n) => [n, { main: [[{ node: title, type: "main", index: 0 }]] }])),
-    settings: settings({ executionTimeout: 280 }),
+    settings: settings({ executionTimeout: 280, availableInMCP: true }),
     meta: { prodtus: { workflow_key: key, version: "1.0.0" } },
     tags: [], pinData: {},
   };
 };
-const gtmFlow = bundledJob({ key: "gtm_flow_v1", prefix: "a1b2c3d4-0010", every: "Every 10 minutes", interval: { field: "minutes", minutesInterval: 10 }, title: "Move companies and people through the flow", file: "gtm-flow.js", module: "gtmFlow", fn: "runGtmFlow" });
-const gtmFinder = bundledJob({ key: "gtm_signal_finder_v1", prefix: "a1b2c3d4-0011", every: "Every 6 hours", interval: { field: "hours", hoursInterval: 6 }, title: "Find new signals in free news feeds", file: "gtm-signal-finder.js", module: "gtmSignalFinder", fn: "runGtmSignalFinder" });
+const gtmFlow = job({ key: "gtm_flow_v1", prefix: "a1b2c3d4-0010", every: "Every 10 minutes", interval: { field: "minutes", minutesInterval: 10 }, title: "Move companies and people through the flow", file: "gtm-flow.js" });
+const gtmFinder = job({ key: "gtm_signal_finder_v1", prefix: "a1b2c3d4-0011", every: "Every 6 hours", interval: { field: "hours", hoursInterval: 6 }, title: "Find new signals in free news feeds", file: "gtm-signal-finder.js" });
 
 for (const wf of [intake, reconcile, errorHandler, opengtmSync, workbench, icpScoring, providerEvents, boomerangEnrich, gtmFlow, gtmFinder]) {
   const file = path.join(out, `${wf.name}.json`);

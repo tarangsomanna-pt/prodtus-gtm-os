@@ -40,3 +40,10 @@ page links to the patch.
 - Opens are an estimate. Apple Mail loads images without a person reading, and mail apps that block images
   hide real opens. Loads within ten seconds of sending are ignored as scanners. Replies are the reliable number.
 - An OpenGTM upgrade needs the patch applied again; `git apply --check` shows whether it still fits.
+
+## Campaigns page
+
+`gtm_flow_v1` copies Boomerang's results per mail into two X3 campaign fields (`emailResults`,
+`emailResultsAt`). The Campaigns page in Prodtus One reads only X3, so opening it never uses up
+Boomerang's five sign-ins a minute. Numbers are at most one flow run (10 minutes) old. Site visits stay
+"not connected" until there is a Google Analytics property to read.

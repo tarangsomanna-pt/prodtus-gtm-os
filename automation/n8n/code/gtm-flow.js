@@ -1,5 +1,5 @@
 // gtm_flow_v1: signals, companies, people, enrolments and tasks (ADR 0015). It never sends an email and never
-// starts a Boomerang sequence. Logic: packages/core/src/gtmFlow.ts, bundled by scripts/build-workflows.mjs.
+// starts a Boomerang sequence. Logic: packages/core/src/gtmFlow.ts.
 const SETTINGS = {
   // Who gets tasks when a campaign has no "Tasks go to" (X3 workspace member id).
   defaultOwnerId: $env.PRODTUS_DEFAULT_TASK_OWNER || 'f21f2b40-f7d5-45dc-bf6e-c1cdc673097d',
@@ -16,6 +16,5 @@ const SETTINGS = {
   budgetMs: 220000,
 };
 const core = require('@prodtus/core');
-/*__BUNDLE__*/
 const boomerang = $env.OPENGTM_URL ? { baseUrl: $env.OPENGTM_URL, username: $env.OPENGTM_USERNAME, password: $env.OPENGTM_PASSWORD, workspaceId: $env.OPENGTM_WORKSPACE_ID || undefined } : undefined;
-return [{ json: await lib.runGtmFlow(core.depsFrom($env), boomerang, { ...SETTINGS, executionId: $execution.id }) }];
+return [{ json: await core.runGtmFlow(core.depsFrom($env), boomerang, { ...SETTINGS, executionId: $execution.id }) }];

@@ -11,6 +11,7 @@
     { id: "accounts", label: "Companies", appsmith: "Companies", icon: "building" },
     { id: "contacts", label: "Contacts", appsmith: "Contacts", icon: "users" },
     { id: "signals", label: "Signals", appsmith: "Signals", icon: "radio" },
+    { id: "campaigns", label: "Campaigns", appsmith: "Campaigns", icon: "target" },
     { id: "outbound", label: "Outbound", appsmith: "Outbound", icon: "send" },
     { id: "workflows", label: "Workflow centre", appsmith: "Workflow centre", icon: "flow" },
   ];
@@ -27,6 +28,7 @@
     inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
     building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/>',
     radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5M19.1 4.9C23 8.8 23 15.1 19.1 19"/><circle cx="12" cy="12" r="2"/>',
+    target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
     send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
@@ -256,11 +258,12 @@
     return h("div", { class: "wb-modal-back", onkeydown: function (e) { if (e.key === "Escape") close(); } },
       h("div", { class: "wb-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "wb-about-title" },
         h("h2", { class: "wb-h2", id: "wb-about-title" }, "About Prodtus One"),
-        h("p", {}, "Prodtus One brings the CRM, prospecting, scoring, signals and outbound into one place. It is built on these open-source projects, used unmodified under their licences:"),
+        h("p", {}, "Prodtus One brings the CRM, prospecting, scoring, signals and outbound into one place. It is built on these open-source projects, under their own licences:"),
         h("ul", { class: "wb-credits" }, CREDITS.map(function (c) {
           return h("li", {}, h("strong", {}, c[0]), " is built on ", extLink(c[3], c[1]), " (" + c[2] + ").");
         })),
         h("p", { class: "wb-meta" }, "Boomerang's interface design is inspired by Bagas Prayogo, with its mascot by koniu. Source code for each project is available at the links above."),
+        h("p", { class: "wb-meta" }, "Only Boomerang's code is changed by us: it records opened emails, tags links to our site and reports results per mail. The full change is infra/opengtm/patches in the prodtus-gtm-os repository, and any user can ask their admin for a copy."),
         h("div", { class: "wb-actions" }, h("button", { class: "pt-btn pt-btn--secondary", type: "button", onclick: close, autofocus: true }, "Close"))));
   }
   function head(overline, title, sub, right) {
@@ -839,6 +842,77 @@
         d.possibleDuplicates ? h("button", { class: "pt-tag pt-tag--filter", type: "button", "aria-pressed": p.status === "possible_duplicate" ? "true" : "false", onclick: function () { load(Object.assign({}, p, { status: p.status === "possible_duplicate" ? "" : "possible_duplicate", offset: 0 })); } },
           "Possible duplicates", h("span", { class: "count" }, " " + d.possibleDuplicates)) : null) : null,
       body, d.available ? pager(d) : null);
+  };
+
+  // ── Campaigns: email results, manual tasks and site visits in one place ──
+  var CAMPAIGN_STATUS = { DRAFT: ["draft", "Off (draft)"], ACTIVE: ["ok", "On"], PAUSED: ["queued", "Paused"] };
+  var ENROLMENT_STATUS = { ACTIVE: ["running", "In progress"], PAUSED: ["queued", "Paused"], REPLIED: ["replied"], MEETING_BOOKED: ["meeting_booked"], NOT_INTERESTED: ["not_interested"], FINISHED: ["draft", "Finished"], STOPPED: ["draft", "Stopped"], PLANNED: ["draft", "Lined up"] };
+  var CHANNEL_LABELS = { LINKEDIN_CONNECT: "LinkedIn requests", LINKEDIN_MESSAGE: "LinkedIn messages", WHATSAPP: "WhatsApp", CALL: "Calls", RESEARCH: "Research" };
+  function pillFrom(map, key) { var m = map[key] || ["", key]; return status(m[0], m[1]); }
+  function rate(n, of) {
+    return of ? [fmtNum(n), h("span", { class: "wb-meta" }, " " + Math.round(n / of * 100) + "%")] : fmtNum(n);
+  }
+  VIEWS.campaigns = function (d) {
+    var top = head("Outreach", "Campaigns", "Every campaign's emails, LinkedIn, WhatsApp and calls in one place. Emails go out from Boomerang; tasks are done from X3.",
+      d.available ? extLink(d.tasksUrl, "Open tasks in X3") : null);
+    if (!d.available) return h("div", {}, top, empty("Campaigns are not set up yet", d.message));
+    if (!d.campaigns.length) return h("div", {}, top, empty("No campaigns yet", "The GTM flow adds the six campaigns to X3 on its first run."));
+    var t = d.totals;
+    var kpis = [
+      ["In campaigns now", t.active, fmtNum(t.linedUp) + " more lined up"],
+      ["Emails sent", t.sent, t.bounced ? fmtNum(t.bounced) + " bounced" : "None bounced"],
+      ["Emails opened", t.opened, t.sent ? Math.round(t.opened / t.sent * 100) + "% of emails sent. An estimate" : "An estimate once emails go out"],
+      ["People who replied", t.replied, "On any channel"],
+      ["Meetings booked", t.meetings, "Marked on tasks"],
+      ["Tasks due", t.tasksDue, fmtNum(t.tasksOpen) + " open in total"],
+    ];
+    var c = d.campaigns.filter(function (x) { return x.id === d.selected; })[0];
+    var tasks = c.channels.filter(function (x) { return x.open || x.done || x.channel !== "RESEARCH"; });
+    return h("div", {}, top,
+      h("div", { class: "wb-grid wb-grid--3" }, kpis.map(function (k) {
+        return h("div", { class: "wb-kpi" }, h("div", { class: "wb-kpi__num" }, fmtNum(k[1])), h("div", { class: "wb-kpi__label" }, k[0]), h("div", { class: "wb-kpi__note" }, k[2]));
+      })),
+      h("section", { class: "wb-section" }, h("h2", { class: "wb-h2" }, "All campaigns"),
+        table([
+          { label: "Campaign", cell: function (x) { return [h("div", { class: "wb-cell-main" }, x.name), h("div", { class: "wb-cell-sub" }, x.who)]; } },
+          { label: "Status", cell: function (x) { return pillFrom(CAMPAIGN_STATUS, x.status); } },
+          { label: "Lined up", num: true, cell: function (x) { return fmtNum(x.people.linedUp); } },
+          { label: "Started", num: true, cell: function (x) { return fmtNum(x.people.started); } },
+          { label: "Emails sent", num: true, cell: function (x) { return x.email ? fmtNum(x.email.mails.reduce(function (a, m) { return a + m.sent; }, 0)) : "—"; } },
+          { label: "Replied", num: true, cell: function (x) { return rate(x.people.replied + x.people.meetings, x.people.started); } },
+          { label: "Meetings", num: true, cell: function (x) { return fmtNum(x.people.meetings); } },
+        ], d.campaigns, { caption: "All campaigns", onRow: function (x) { load({ id: x.id }); }, selected: function (x) { return x.id === d.selected; } })),
+      h("section", { class: "wb-section", "aria-labelledby": "camp-h" },
+        h("div", { class: "wb-head", style: "margin-bottom:12px" }, h("h2", { class: "wb-h2", id: "camp-h", style: "margin:0" }, c.name), extLink(c.url, "Open in X3")),
+        h("div", { class: "wb-grid wb-grid--2" },
+          h("div", { class: "wb-panel" }, h("h3", { class: "wb-h3" }, "Emails"),
+            c.email ? [table([
+              { label: "Mail", cell: function (m) { return "Mail " + m.mail; } },
+              { label: "Sent", num: true, cell: function (m) { return fmtNum(m.sent); } },
+              { label: "Opened", num: true, cell: function (m) { return rate(m.opened, m.sent); } },
+              { label: "Replied", num: true, cell: function (m) { return rate(m.replied, m.sent); } },
+              { label: "Bounced", num: true, cell: function (m) { return fmtNum(m.bounced); } },
+            ], c.email.mails, { caption: "Results per mail" }),
+              h("p", { class: "wb-meta", style: "margin:12px 0 0" }, c.email.status === "active" ? "The sequence is on in Boomerang. " : "The sequence is not switched on in Boomerang, so nothing goes out. ", "Checked ", when(c.emailReadAt), ".")]
+              : h("p", { class: "wb-meta" }, "No results from Boomerang yet.")),
+          h("div", { class: "wb-panel" }, h("h3", { class: "wb-h3" }, "LinkedIn, WhatsApp and calls"),
+            table([
+              { label: "Task", cell: function (x) { return CHANNEL_LABELS[x.channel] || x.channel; } },
+              { label: "To do", num: true, cell: function (x) { return fmtNum(x.open); } },
+              { label: "Done", num: true, cell: function (x) { return fmtNum(x.done); } },
+              { label: "Connected", num: true, cell: function (x) { return x.channel === "LINKEDIN_CONNECT" ? rate(x.connected, x.done) : "—"; } },
+              { label: "Replied", num: true, cell: function (x) { return rate(x.replied, x.done); } },
+            ], tasks, { caption: "Manual tasks per channel" }))),
+        h("div", { class: "wb-panel", style: "margin-top:16px" }, h("h3", { class: "wb-h3" }, "Site visits"),
+          d.siteVisits === null ? h("p", { class: "wb-meta", style: "margin:0" }, "Google Analytics is not connected yet. Email links are already tagged with the campaign and mail number, so visits can be split the same way once it is.") : null),
+        h("h3", { class: "wb-h3", style: "margin-top:24px" }, "People"),
+        d.people.length ? table([
+          { label: "Person", cell: function (p) { return h("div", { class: "wb-cell-main" }, p.name); } },
+          { label: "Status", cell: function (p) { return pillFrom(ENROLMENT_STATUS, p.status); } },
+          { label: "Last event", cell: function (p) { return p.lastEvent || "—"; } },
+          { label: "Next step", cell: function (p) { return p.nextStepOn || "—"; } },
+          { label: "Record", cell: function (p) { return extLink(p.url, "Open in X3"); } },
+        ], d.people, { caption: "People in this campaign" }) : empty("Nobody has started yet", c.people.linedUp ? fmtNum(c.people.linedUp) + " people are lined up. They start once the campaign is set to Active in X3." : "People appear here once the campaign is on.")));
   };
 
   // ── Outbound ──

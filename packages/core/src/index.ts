@@ -30,4 +30,5 @@ export * from "./gtmSignals";
 export * from "./gtmContacts";
 export * from "./gtmContent";
 export * from "./gtmFlow";
+export * from "./gtmCampaigns";
 export * from "./gtmSignalFinder";
