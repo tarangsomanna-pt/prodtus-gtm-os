@@ -324,10 +324,10 @@ index 54ec9bf2..98e5de7d 100644
  
  func outreachDeps(pg, on bool) Deps {
 diff --git a/apps/backend-go/internal/api/outreachsequences_integration_test.go b/apps/backend-go/internal/api/outreachsequences_integration_test.go
-index 3bc2cb1d..0c0363c6 100644
+index 3bc2cb1d..72c033c5 100644
 --- a/apps/backend-go/internal/api/outreachsequences_integration_test.go
 +++ b/apps/backend-go/internal/api/outreachsequences_integration_test.go
-@@ -220,6 +220,13 @@ func (e oseqEnv) replay(t *testing.T, order []string, pick func(string) bool) {
+@@ -220,6 +220,15 @@ func (e oseqEnv) replay(t *testing.T, order []string, pick func(string) bool) {
  			if name == "seq_get_after_put" { // the recorded run activated the sequence through PUT; Go refused (D3)
  				wantBody.(map[string]any)["status"] = "paused"
  			}
@@ -335,6 +335,8 @@ index 3bc2cb1d..0c0363c6 100644
 +			switch name {
 +			case "seq_stats_a01": // the seed has two opened sends to two people
 +				wantBody.(map[string]any)["opened"] = 2.0
++			case "start_seq_get_active":
++				wantBody.(map[string]any)["stats"].(map[string]any)["opened"] = 2.0
 +			case "seq_get_a01_stats": // the seed has no sends
 +				wantBody.(map[string]any)["stats"].(map[string]any)["opened"] = 0.0
 +			}
