@@ -1,0 +1,94 @@
+{
+  "id": "3H3EVMUsNV84cKym",
+  "name": "boomerang_enrichment_v1",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a1b2c3d4-0009-4000-8000-000000000001",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0009-4000-8000-000000000002",
+      "name": "Run now (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a1b2c3d4-0009-4000-8000-000000000003",
+      "name": "Enrich X3 companies through Boomerang",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// boomerang_enrichment_v1: one small step per run (ADR 0014). Logic: packages/core/src/boomerangEnrich.ts,\n// bundled below by scripts/build-workflows.mjs so the workflow can be updated without a server deploy.\nconst SETTINGS = {\n  // Add 'LATER_MARKET' here to include US and Europe companies later.\n  markets: ['CURRENT_TARGET'],\n  writePerRun: 12,\n  refreshDays: 7,\n};\nconst core = require('@prodtus/core');\nconst lib = ((module) => {\nvar v=Object.defineProperty;var z=Object.getOwnPropertyDescriptor;var J=Object.getOwnPropertyNames;var Q=Object.prototype.hasOwnProperty;var V=(e,n)=>{for(var t in n)v(e,t,{get:n[t],enumerable:!0})},Z=(e,n,t,i)=>{if(n&&typeof n==\"object\"||typeof n==\"function\")for(let o of J(n))!Q.call(e,o)&&o!==t&&v(e,o,{get:()=>n[o],enumerable:!(i=z(n,o))||i.enumerable});return e};var tt=e=>Z(v({},\"__esModule\",{value:!0}),e);var lt={};V(lt,{runBoomerangEnrichment:()=>B});module.exports=tt(lt);var D=require(\"crypto\"),l=require(\"@prodtus/core\"),P=require(\"@prodtus/core\"),k=require(\"@prodtus/core\"),j=require(\"@prodtus/core\"),et=\"boomerang_enrichment_v1\",W=\"X3 enrichment (free sources)\",m=(e,n,t,i,o=200)=>({id:e,name:n,type:\"waterfall\",target_field:t,waterfall:i,width:o}),F=[{id:\"company\",name:\"Company\",type:\"lead_field\",lead_field:\"company\",width:200},{id:\"website\",name:\"Website\",type:\"lead_field\",lead_field:\"website\",width:200},m(\"about\",\"What they do\",\"description\",[\"deep_scraper\",\"jsonld_firmographics\",\"website_scraper\"],300),m(\"company_linkedin\",\"Company LinkedIn\",\"linkedin_url\",[\"jsonld_firmographics\",\"deep_scraper\",\"website_scraper\",\"social_finder\"],220),m(\"tech\",\"Tools on their site\",\"technologies\",[\"tech_stack\"],220),m(\"city\",\"City\",\"city\",[\"jsonld_firmographics\"],140),m(\"founded\",\"Founded\",\"founding_year\",[\"jsonld_firmographics\"],110),m(\"company_email\",\"Company email\",\"email\",[\"deep_scraper\",\"jsonld_firmographics\",\"website_scraper\"],200),m(\"company_phone\",\"Company phone\",\"phone\",[\"deep_scraper\",\"jsonld_firmographics\",\"website_scraper\"],160),m(\"open_roles\",\"Possible open roles (check)\",\"hiring_signals\",[\"ats_hiring\"],240)],nt=F.filter(e=>e.type===\"waterfall\").map(e=>e.id),rt=new Set([\"deep_scraper\",\"website_scraper\",\"jsonld_firmographics\"]),c=e=>e==null?\"\":String(e).trim(),it=e=>c(e?.primaryLinkUrl);function M(e,n){let t=e.enrichments?.[n];if(!t||typeof t!=\"object\")return;let i=t;return{value:(0,k.cellText)(i.value),provider:c(i.provider),status:c(i.status)}}function L(e){return nt.every(n=>{let t=M(e,n)?.status;return!!t&&![\"pending\",\"queued\",\"running\"].includes(t)})}var ot=/default (web )?page|coming soon|under construction|domain (is )?for sale|just a moment|access denied|404|not found|lorem ipsum/i;function st(e,n){let t=E=>{let w=M(e,E);return w&&w.value&&rt.has(w.provider)?w.value:\"\"},i={},o=t(\"company_linkedin\").match(/^https?:\\/\\/(?:[a-z]{2,3}\\.)?linkedin\\.com\\/company\\/([^/?#\\s]+)/i);o&&!it(n.linkedinLink)&&(i.linkedinLink={primaryLinkUrl:`https://www.linkedin.com/company/${o[1]}`,primaryLinkLabel:\"\"});let a=t(\"about\");a.length>=40&&!ot.test(a.slice(0,200))&&!c(n.prodtusDescription)&&(i.prodtusDescription=a.slice(0,2e3));let d=n.address??{},f=t(\"city\");f&&f.length<=60&&!c(d.addressCity)&&(i.address={...d,addressCity:f});let p=Number(t(\"founded\"));return Number.isInteger(p)&&p>=1950&&p<=new Date().getUTCFullYear()&&\"prodtusFoundedYear\"in n&&!n.prodtusFoundedYear&&(i.prodtusFoundedYear=p),i}var at=/^(india|united arab emirates|uae)$/i;function ct(e,n){if(c(e.prodtusProspectStage)===\"NOT_A_FIT\")return!1;let t=c(e.prodtusMarket);return t&&t!==\"UNKNOWN\"?n.includes(t):n.includes(\"CURRENT_TARGET\")&&at.test(c(e.prodtusHqCountry))}var S=class{constructor(n,t){this.cfg=n;this.client=t;this.http=n.http??l.fetchHttp}http;async call(n,t,i){let o={authorization:`Bearer ${await this.client.login()}`,\"content-type\":\"application/json\"};this.cfg.workspaceId&&(o[\"x-workspace-id\"]=this.cfg.workspaceId);let a={method:n,url:`${this.cfg.baseUrl.replace(/\\/$/,\"\")}${t}`,headers:o,body:i===void 0?void 0:JSON.stringify(i)},d=n===\"GET\"?await(0,l.withRetry)(\"opengtm\",this.http,a):await this.http(a);if(d.status<200||d.status>=300)throw new l.HttpError(\"opengtm\",d.status,`Boomerang ${n} ${t.split(\"?\")[0]} failed with ${d.status}: ${d.text.slice(0,200)}`,d.status>=500);return(0,l.parseJson)(\"opengtm\",d)}async ensure(){let n=await this.call(\"GET\",\"/api/workbooks/\"),t=(Array.isArray(n)?n:n.workbooks??n.items??[]).find(a=>a.name===W);if(t)return{id:t.id,status:t.status};let i=await this.call(\"POST\",\"/api/workbooks/\",{name:W,source:\"empty\",columns_config:F,description:\"Hive fills this with UAE and India companies from X3, enriches them from free public sources and writes empty fields back to X3. Keep the name: Hive finds the workbook by it.\"}),o=i.id??i.workbook?.id;if(!o)throw new l.HttpError(\"opengtm\",0,\"Boomerang did not return the new workbook's id\",!1);return{id:o,status:\"draft\"}}addRows(n,t){return this.call(\"POST\",`/api/v2/workbooks/${encodeURIComponent(n)}/rows/ingest`,{rows:t})}run(n,t){return this.call(\"POST\",`/api/workbooks/${encodeURIComponent(n)}/run`,{row_ids:t,expected_rows:t.length})}};function dt(e,n){if(/^https?:\\/\\//i.test(e))return e;let[,t=\"https:\",i=\"\",o=\"/\"]=n.match(/^(https?:)\\/\\/([^/?#]+)([^?#]*)/i)??[];return e.startsWith(\"//\")?t+e:e.startsWith(\"/\")?`${t}//${i}${e}`:`${t}//${i}${o.slice(0,o.lastIndexOf(\"/\")+1)||\"/\"}${e}`}var pt=(e=l.fetchHttp)=>async n=>{let t=n;for(let i=0;i<6;i++){let o=await e({method:\"GET\",url:t,timeoutMs:12e3,headers:{\"user-agent\":\"Mozilla/5.0 (compatible; ProdtusResearch/1.0)\",accept:\"text/html,application/xhtml+xml,application/rss+xml;q=0.9,*/*;q=0.8\"}}),a=o.headers.location;if(o.status<300||o.status>=400||!a)return{status:o.status,text:o.text.slice(0,2e6)};t=dt(a,t)}return{status:310,text:\"\"}};async function B(e,n,t={}){let i=t.now??(()=>new Date),o=Date.now(),a=(0,D.randomUUID)(),d=new k.OpenGtmClient(n),f=new S(n,d),p=await f.ensure(),[{rows:E},w]=await Promise.all([d.listWorkbookRows(p.id),e.twenty.listAllCompanies(100)]),b=w.filter(r=>ct(r,t.markets??[\"CURRENT_TARGET\"])&&(!t.companyIds||t.companyIds.includes(r.id))),h=new Map;for(let r of E){let s=(0,P.normaliseDomain)((0,k.cellText)(r.data.website));s&&h.set(s,r)}let u=r=>(0,P.normaliseDomain)(r.domainName?.primaryLinkUrl),G=[...new Map(b.filter(r=>u(r)&&!h.has(u(r))).map(r=>[u(r),r])).entries()].slice(0,t.addPerRun??100),R=0,C=[];if(G.length){let r=await f.addRows(p.id,G.map(([s,_])=>({company:c(_.name)||s,website:s,Country:c(_.prodtusHqCountry)})));R=r.added,C.push(...r.row_ids??[])}let U=b.map(r=>h.get(u(r)??\"\")).filter(r=>!!r);C.push(...U.filter(r=>!L(r)).map(r=>r.row_id));let x=[...new Set(C)].slice(0,t.runPerRun??60),I=0;x.length&&![\"running\",\"queued\"].includes(p.status)&&(await f.run(p.id,x),I=x.length);let q=r=>{let s=Date.parse(c(r.prodtusLastEnrichedAt));return!Number.isFinite(s)||i().getTime()-s>(t.refreshDays??7)*864e5},$=b.filter(r=>q(r)&&h.has(u(r)??\"\")&&L(h.get(u(r)))),K=t.fetcher??pt(n.http),Y=$.length?await e.store.all(\"signals\"):[],y={},g=[],O=0,A=0;for(let r of $.slice(0,t.writePerRun??12)){if(Date.now()-o>(t.budgetMs??17e4))break;try{let s=await(0,j.webEnrichCompany)(e,K,r,{signalRows:Y,now:i(),correlationId:a});if(s.action===\"failed\")throw new Error(s.error??\"website check failed\");s.funding&&A++,s.technologies&&!c(r.prodtusTechnologies)&&(y.prodtusTechnologies=(y.prodtusTechnologies??0)+1);let _=await e.twenty.getCompany(r.id);if(!_)continue;let H=st(h.get(u(r)),_),T=i().toISOString();await e.twenty.updateCompany(r.id,{...H,prodtusLastEnrichedAt:T});let X=await e.twenty.getCompany(r.id);if(Date.parse(c(X?.prodtusLastEnrichedAt))!==Date.parse(T))throw new Error(\"X3 did not keep the update\");for(let N of Object.keys(H))y[N]=(y[N]??0)+1,await e.store.append(\"field_provenance\",{entity_type:\"company\",canonical_record_id:r.id,field:N,source_system:\"boomerang\",source_ref:`https://${u(r)}/`,observed_at:T,written_at:T,correlation_id:a});O++}catch(s){g.push({company:c(r.name),error:s.message.slice(0,160)})}}if(R||I||O||g.length){let r=i();await e.store.append(\"workflow_runs\",{run_id:(0,D.randomUUID)(),workflow_key:et,workflow_version:\"1.0.0\",trigger_source:\"schedule\",entity_ref:p.id,status:g.length?\"failed\":\"succeeded\",started_at:new Date(r.getTime()-(Date.now()-o)).toISOString(),finished_at:r.toISOString(),duration_ms:Date.now()-o,correlation_id:a,n8n_execution_id:t.executionId??\"\",error_summary:g.map(s=>`${s.company}: ${s.error}`).join(\"; \").slice(0,300)})}return{workbook:p.id,in_market:b.length,in_workbook:U.length+R,rows_added:R,rows_started:I,waiting_for_boomerang:[...new Set(C)].length,written:O,still_due:Math.max($.length-O,0),fields_filled:y,funding_news_found:A,failed:g.length,failures:g}}0&&(module.exports={runBoomerangEnrichment});\nreturn module.exports;\n})({ exports: {} });\nconst config = { baseUrl: $env.OPENGTM_URL, username: $env.OPENGTM_USERNAME, password: $env.OPENGTM_PASSWORD, workspaceId: $env.OPENGTM_WORKSPACE_ID || undefined };\nreturn [{ json: await lib.runBoomerangEnrichment(core.depsFrom($env), config, { ...SETTINGS, executionId: $execution.id }) }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Enrich X3 companies through Boomerang",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (manual)": {
+      "main": [
+        [
+          {
+            "node": "Enrich X3 companies through Boomerang",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "PrdtsErrorV1a001",
+    "executionTimeout": 280
+  },
+  "meta": {
+    "prodtus": {
+      "workflow_key": "boomerang_enrichment_v1",
+      "version": "1.0.0"
+    }
+  },
+  "tags": [],
+  "pinData": {}
+}

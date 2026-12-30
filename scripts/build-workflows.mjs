@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { buildSync } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const code = (name) => readFileSync(path.join(root, "automation/n8n/code", name), "utf8");
@@ -19,6 +20,18 @@ const IDS = {
   workbench_api_v1: "PrdtsWorkbenchV1",
   icp_scoring_v1: "PrdtsIcpScoreV1a",
   provider_event_ingestion_v1: "PrdtsProvEvtV1a1",
+  boomerang_enrichment_v1: "3H3EVMUsNV84cKym",
+};
+
+/** One core module as `lib`, small enough to live in a Code node; what it imports comes from the deployed @prodtus/core. */
+const bundleModule = (name) => {
+  const js = buildSync({
+    stdin: { contents: `export { runBoomerangEnrichment } from "./${name}";`, resolveDir: path.join(root, "packages/core/src"), loader: "ts" },
+    bundle: true, write: false, minify: true, format: "cjs", platform: "node", target: "node20",
+    external: ["./http", "./identity", "./opengtm", "./webEnrich", "node:crypto"],
+  }).outputFiles[0].text.trim()
+    .replace(/require\("\.\/\w+"\)/g, 'require("@prodtus/core")').replace('require("node:crypto")', 'require("crypto")');
+  return `const lib = ((module) => {\n${js}\nreturn module.exports;\n})({ exports: {} });`;
 };
 
 const settings = (extra = {}) => ({
@@ -388,7 +401,29 @@ const providerEvents = {
   pinData: {},
 };
 
-for (const wf of [intake, reconcile, errorHandler, opengtmSync, workbench, icpScoring, providerEvents]) {
+const boomerangEnrich = {
+  id: IDS.boomerang_enrichment_v1,
+  name: "boomerang_enrichment_v1",
+  active: false,
+  nodes: [
+    { id: "a1b2c3d4-0009-4000-8000-000000000001", name: "Every 5 minutes", type: "n8n-nodes-base.scheduleTrigger", typeVersion: 1.2, position: [0, 0], parameters: { rule: { interval: [{ field: "minutes", minutesInterval: 5 }] } } },
+    { id: "a1b2c3d4-0009-4000-8000-000000000002", name: "Run now (manual)", type: "n8n-nodes-base.manualTrigger", typeVersion: 1, position: [0, 200], parameters: {} },
+    {
+      id: "a1b2c3d4-0009-4000-8000-000000000003", name: "Enrich X3 companies through Boomerang", type: "n8n-nodes-base.code", typeVersion: 2, position: [280, 100],
+      parameters: { mode: "runOnceForAllItems", language: "javaScript", jsCode: code("boomerang-enrich.js").replace("/*__BUNDLE__*/", () => bundleModule("boomerangEnrich")) },
+    },
+  ],
+  connections: {
+    "Every 5 minutes": { main: [[{ node: "Enrich X3 companies through Boomerang", type: "main", index: 0 }]] },
+    "Run now (manual)": { main: [[{ node: "Enrich X3 companies through Boomerang", type: "main", index: 0 }]] },
+  },
+  settings: settings({ executionTimeout: 280 }),
+  meta: { prodtus: { workflow_key: "boomerang_enrichment_v1", version: "1.0.0" } },
+  tags: [],
+  pinData: {},
+};
+
+for (const wf of [intake, reconcile, errorHandler, opengtmSync, workbench, icpScoring, providerEvents, boomerangEnrich]) {
   const file = path.join(out, `${wf.name}.json`);
   writeFileSync(file, JSON.stringify(wf, null, 2) + "\n");
   console.log("wrote", path.relative(root, file));

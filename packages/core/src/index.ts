@@ -25,3 +25,4 @@ export * from "./backup";
 export * from "./crm";
 export * from "./webEnrich";
 export * from "./mailBrand";
+export * from "./boomerangEnrich";
