@@ -5,6 +5,8 @@ const SETTINGS = {
   markets: ['CURRENT_TARGET'],
   writePerRun: 12,
   refreshDays: 7,
+  // New funding news waits in Prodtus One > Signals (Keep / Dismiss). Set to false to count it at once.
+  holdFundingNews: true,
 };
 const core = require('@prodtus/core');
 /*__BUNDLE__*/

@@ -26,6 +26,12 @@ A 16-company sample showed that some free providers guess:
 - LinkedIn from web search and job boards guessed from the name can belong to a namesake: shown in
   Boomerang only.
 
+## Funding news is held for review
+On the first pass 5 of 14 headlines were about a namesake, and each one raised an ICP score. New funding
+news is therefore stored as `possible_duplicate`, the existing review status: Prodtus One > Signals >
+"Possible duplicates" offers Keep and Dismiss, and scoring ignores a signal until it is kept. A dismissed
+headline is not filed again. `SETTINGS.holdFundingNews: false` turns this off.
+
 ## Consequences
 Boomerang's `tech_stack` column stays empty until `TECH_STACK_WEBSITE_FETCH_ENABLED=1` is set in
 OpenGTM's `.env`; the homepage check covers it meanwhile. Free sources rarely give headcount, funding or people for

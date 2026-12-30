@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENRICH_COLUMNS, STATE_TABS, SheetsClient, StateStore, TwentyClient, inMarket, isSettled, resolveUrl, runBoomerangEnrichment, trustedPatch, type Fetcher, type ProcessDeps } from "../src/index";
+import { ENRICH_COLUMNS, STATE_TABS, SheetsClient, StateStore, TwentyClient, activeSignals, inMarket, isSettled, resolveUrl, runBoomerangEnrichment, trustedPatch, type Fetcher, type ProcessDeps } from "../src/index";
 // @ts-expect-error plain JS test support
 import { createSheetsEmulator } from "./support/sheets-emulator.mjs";
 // @ts-expect-error plain JS test support
@@ -32,7 +32,7 @@ function boomerangFake() {
   return { http, wbs, runs };
 }
 
-function world() {
+function world(news = "<rss></rss>") {
   const emu = createSheetsEmulator();
   for (const [tab, cols] of Object.entries(STATE_TABS)) emu.seed("s1", tab, [...cols]);
   const tw = createTwentyFake();
@@ -43,8 +43,8 @@ function world() {
   const add = (name: string, over: Record<string, unknown> = {}) =>
     deps.twenty.createCompany({ name, domain: `${name.toLowerCase()}.example`, extra: { prodtusHqCountry: "India", prodtusMarket: "CURRENT_TARGET", ...over } });
   const b = boomerangFake();
-  const fetcher: Fetcher = async (u) => ({ status: 200, text: u.includes("news.google") ? "<rss></rss>" : `<html>${"x".repeat(300)}js.hs-scripts.com</html>` });
-  const run = () => runBoomerangEnrichment(deps, { baseUrl: "http://b.test", username: "u", password: "p", http: b.http as any }, { now: () => NOW, fetcher });
+  const fetcher: Fetcher = async (u) => ({ status: 200, text: u.includes("news.google") ? news : `<html>${"x".repeat(300)}js.hs-scripts.com</html>` });
+  const run = (over: Record<string, unknown> = {}) => runBoomerangEnrichment(deps, { baseUrl: "http://b.test", username: "u", password: "p", http: b.http as any }, { now: () => NOW, fetcher, ...over });
   return { tw, deps, add, b, run };
 }
 
@@ -73,6 +73,30 @@ describe("boomerang enrichment", () => {
     expect(rec.prodtusTechnologies).toBe("HubSpot");
     expect(rec.prodtusLastEnrichedAt).toBe(NOW.toISOString());
     expect(await w.run()).toMatchObject({ written: 0, rows_started: 0 });
+  });
+
+  it("holds funding news for review, and never files a dismissed headline again", async () => {
+    const rss = "<rss><channel><item><title>Acme raises $5 million seed round - Example News</title><link>https://news.example/1</link><pubDate>Mon, 28 Dec 2026 08:00:00 GMT</pubDate></item></channel></rss>";
+    const enrich = async (over: Record<string, unknown> = {}) => {
+      const w = world(rss);
+      const a = await w.add("Acme");
+      await w.run(over);
+      w.b.wbs[0]!.status = "completed";
+      w.b.wbs[0]!.rows[0].enrichments = cells();
+      expect(await w.run(over)).toMatchObject({ written: 1, funding_news_found: 1 });
+      return { w, a, rows: await w.deps.store.all("signals") };
+    };
+    const held = await enrich();
+    expect(held.rows.map((r) => r.status)).toEqual(["possible_duplicate"]);
+    expect(activeSignals(held.rows, held.a.id, NOW)).toEqual([]);
+
+    await held.w.deps.store.update("signals", Number(held.rows[0]!._row), { status: "dismissed" });
+    const later = new Date(NOW.getTime() + 8 * 86_400_000);
+    expect(await held.w.run({ now: () => later })).toMatchObject({ written: 1, funding_news_found: 1 });
+    expect((await held.w.deps.store.all("signals")).map((r) => r.status)).toEqual(["dismissed"]);
+
+    const open = await enrich({ holdFundingNews: false });
+    expect(open.rows.map((r) => r.status)).toEqual(["new"]);
   });
 
   it("never replaces a value and never trusts guesses", () => {

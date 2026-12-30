@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { HttpError, fetchHttp, parseJson, withRetry, type Http, type HttpResponse } from "./http";
 import { normaliseDomain } from "./identity";
 import type { ProcessDeps } from "./intake";
+import type { Row } from "./sheets";
+import type { StateStore } from "./state";
 import { cellText, OpenGtmClient, type OpenGtmConfig, type OpenGtmRow } from "./opengtm";
 import type { TwentyCompany } from "./twenty";
 import { webEnrichCompany, type Fetcher } from "./webEnrich";
@@ -153,7 +155,25 @@ export const redirectFetcher = (http: Http = fetchHttp): Fetcher => async (url) 
   return { status: 310, text: "" };
 };
 
+/**
+ * News is matched on the company name, so a namesake's round can get in. The returned store files new
+ * signals as `possible_duplicate`: Prodtus One > Signals offers Keep / Dismiss, and scoring ignores them
+ * until kept. A headline somebody already dismissed is not filed again at the next refresh.
+ */
+export function holdSignals(store: StateStore, existing: Row[]): StateStore {
+  const dismissed = new Set(existing.filter((r) => r.status === "dismissed").map((r) => r.dedupe_key));
+  const held = Object.create(store) as StateStore;
+  held.append = (async (tab: any, row: any) => {
+    if (tab !== "signals") return store.append(tab, row);
+    if (dismissed.has(row.dedupe_key)) return 0;
+    return store.append(tab, { ...row, status: "possible_duplicate" });
+  }) as StateStore["append"];
+  return held;
+}
+
 export type BoomerangEnrichOptions = {
+  /** File new funding news for review instead of counting it at once. Default true. */
+  holdFundingNews?: boolean;
   markets?: string[]; addPerRun?: number; runPerRun?: number; writePerRun?: number; refreshDays?: number; budgetMs?: number; now?: () => Date; fetcher?: Fetcher; companyIds?: string[]; executionId?: string;
 };
 
@@ -201,13 +221,14 @@ export async function runBoomerangEnrichment(deps: ProcessDeps, boomerang: OpenG
   const ready = targets.filter((c) => due(c) && rowOf.has(domainOf(c) ?? "") && isSettled(rowOf.get(domainOf(c)!)!));
   const fetcher = opts.fetcher ?? redirectFetcher(boomerang.http);
   const signalRows = ready.length ? await deps.store.all("signals") : [];
+  const webDeps = opts.holdFundingNews === false ? deps : { ...deps, store: holdSignals(deps.store, signalRows) };
   const filled: Record<string, number> = {};
   const failures: Array<{ company: string; error: string }> = [];
   let written = 0, funding = 0;
   for (const c of ready.slice(0, opts.writePerRun ?? 12)) {
     if (Date.now() - t0 > (opts.budgetMs ?? 170_000)) break;
     try {
-      const web = await webEnrichCompany(deps, fetcher, c, { signalRows, now: now(), correlationId });
+      const web = await webEnrichCompany(webDeps, fetcher, c, { signalRows, now: now(), correlationId });
       if (web.action === "failed") throw new Error(web.error ?? "website check failed");
       if (web.funding) funding++;
       if (web.technologies && !s(c.prodtusTechnologies)) filled.prodtusTechnologies = (filled.prodtusTechnologies ?? 0) + 1;
