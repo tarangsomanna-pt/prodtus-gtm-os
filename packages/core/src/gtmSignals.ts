@@ -28,22 +28,34 @@ export function eventDate(summary: string, signalDate: string): string {
     const t = Date.parse(`${m[2]} ${m[3]} ${m[4]} UTC`);
     if (Number.isFinite(t) && t <= limit && t < best) best = t;
   }
-  return Number.isFinite(best) ? new Date(best).toISOString().slice(0, 10) : stored;
+  if (Number.isFinite(best)) return new Date(best).toISOString().slice(0, 10);
+  if (stored) return stored;
+  // Month or year only ("in July 2026", "In 2025"): the middle of the month, the end of the year.
+  const text = summary.replace(new RegExp(`\\b(seen|founded|published)\\s+(on\\s+|in\\s+)?(\\d{1,2}\\s+)?((${MONTHS})[a-z]*\\s+)?20\\d\\d`, "gi"), "");
+  const month = text.match(new RegExp(`\\b(${MONTHS})[a-z]*\\.?\\s+(20\\d\\d)\\b`, "i"));
+  if (month) return new Date(`15 ${month[1]} ${month[2]} UTC`).toISOString().slice(0, 10);
+  const year = text.match(/\bin (20\d\d)\b/i);
+  return year ? `${year[1]}-12-31` : "";
 }
 
 export type SignalLike = { [k: string]: unknown; signalType?: string[] | null; strength?: string | null; signalDate?: string | null; summary?: string | null; name?: string | null; signalStatus?: string | null; createdAt?: string };
 
-export function ageSignal(sig: SignalLike, today: string, shelf: Partial<Record<SignalType, number>> = {}): { ageDays: number; freshness: Freshness; signalScore: number; expiresOn: string } {
+/** A job that is still listed is news today, whatever day it was posted. */
+const isOpenNow = (sig: SignalLike) => (sig.signalType ?? []).includes("HIRING");
+
+export function ageSignal(sig: SignalLike, today: string, shelf: Partial<Record<SignalType, number>> = {}): { ageDays: number; freshness: Freshness; signalScore: number; dated: boolean; expiresOn: string } {
   const life = { ...DEFAULT_SHELF_LIFE, ...shelf };
   const types = (sig.signalType ?? []) as SignalType[];
   const days = Math.max(...(types.length ? types : (["OTHER"] as SignalType[])).map((t) => life[t] ?? life.OTHER));
-  const from = eventDate(s(sig.summary), s(sig.signalDate) || s(sig.createdAt)) || today;
+  const event = eventDate(s(sig.summary), s(sig.signalDate));
+  const known = !!event && event <= today;
+  const from = known ? event : s(sig.createdAt).slice(0, 10) || today; // no date anywhere: count from the day it was found
   const ageDays = Math.max(0, Math.round((Date.parse(today) - Date.parse(from)) / DAY));
   const share = ageDays / days;
   const freshness: Freshness = share > 1 ? "EXPIRED" : share > 2 / 3 ? "AGEING" : share > 1 / 4 ? "CURRENT" : "NEW";
   // Full strength on day 0, half at the end of the shelf life, nothing after it.
-  const signalScore = share > 1 ? 0 : Math.round((STRENGTH[s(sig.strength)] ?? 3) * (1 - share / 2) * 10) / 10;
-  return { ageDays, freshness, signalScore, expiresOn: new Date(Date.parse(from) + days * DAY).toISOString().slice(0, 10) };
+  const signalScore = share > 1 ? 0 : Math.round((STRENGTH[s(sig.strength)] ?? 3) * (1 - share / 2) * (known || isOpenNow(sig) ? 1 : 0.5) * 10) / 10;
+  return { ageDays, freshness, signalScore, dated: known || isOpenNow(sig), expiresOn: new Date(Date.parse(from) + days * DAY).toISOString().slice(0, 10) };
 }
 
 export const GTM_ROLE = /\b(sales|revenue|rev\s?ops|revops|gtm|go-to-market|account executive|account manager|business development|bdr|sdr|growth|partnerships|customer success|crm)\b/i;

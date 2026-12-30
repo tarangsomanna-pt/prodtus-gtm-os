@@ -13,10 +13,19 @@ describe("signals", () => {
     expect(eventDate("Raised $2M, announced 9 Nov 2026. Seen 21 Dec 2026.", "2026-12-21")).toBe("2026-11-09");
     expect(eventDate("Founded 3 Mar 2020. Hiring an SDR.", "2026-12-21")).toBe("2026-12-21");
     const at = (signalDate: string) => ageSignal({ signalType: ["FUNDING"], strength: "STRONG", signalDate }, "2026-12-31");
-    expect(at("2026-12-31")).toEqual({ ageDays: 0, freshness: "NEW", signalScore: 10, expiresOn: "2027-06-29" });
+    expect(at("2026-12-31")).toEqual({ ageDays: 0, freshness: "NEW", signalScore: 10, dated: true, expiresOn: "2027-06-29" });
     expect(at("2026-07-04")).toMatchObject({ ageDays: 180, freshness: "AGEING", signalScore: 5 });
     expect(at("2026-07-03")).toMatchObject({ freshness: "EXPIRED", signalScore: 0 });
     expect(ageSignal({ signalType: ["HIRING"], signalDate: "2026-12-01" }, "2026-12-31", { HIRING: 20 }).freshness).toBe("EXPIRED");
+  });
+  it("reads a month or a year, and does not call an undated item news", () => {
+    const at = (summary: string, type = "EXPANSION") => ageSignal({ signalType: [type as any], strength: "LIGHTER", summary, createdAt: "2026-12-30T10:00:00Z" }, "2026-12-31");
+    expect(eventDate("Announced an alliance in July 2026.", "")).toBe("2026-07-15");
+    expect(eventDate("Opened an office (seen 30 December 2026).", "")).toBe("");
+    expect(eventDate("Founded in March 2024.", "")).toBe("");
+    expect(at("In 2025 Acme opened a US office.")).toMatchObject({ freshness: "EXPIRED", dated: true });
+    expect(at("Lists a Dubai office on its contact page.")).toMatchObject({ signalScore: 1, dated: false });
+    expect(at("Careers page lists a sales role.", "HIRING")).toMatchObject({ signalScore: 2, dated: true });
   });
   it("sorts signals into campaign categories", () => {
     expect(categoriesOf({ signalType: ["HIRING"], summary: "Hiring a Head of Sales" })).toEqual(["HIRING"]);

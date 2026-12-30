@@ -284,8 +284,8 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
   }
   const liveSignals = new Map<string, Rec[]>();
   for (const g of signals) {
-    const a = ageSignal(g, today, opts.shelfLife);
-    if (g.companyId && a.signalScore > 0 && s(g.signalStatus) !== "CLOSED") liveSignals.set(g.companyId, [...(liveSignals.get(g.companyId) ?? []), Object.assign(g, { _score: a.signalScore, _age: a.ageDays })]);
+    const { dated, ...a } = ageSignal(g, today, opts.shelfLife);
+    if (g.companyId && a.signalScore > 0 && s(g.signalStatus) !== "CLOSED") liveSignals.set(g.companyId, [...(liveSignals.get(g.companyId) ?? []), Object.assign(g, { _score: a.signalScore, _age: a.ageDays, _dated: dated })]);
     if (!spent()) await attempt(s(g.name), async () => count("signals_aged", Number(await x3.patch("signals", g, a))));
   }
 
@@ -346,7 +346,7 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
       if (missed && !s(missed.prodtusFlowKey).endsWith(":retry")) await addTask(e, "retry", "CALL", `Call ${who} again (${s(c?.name)})`, [...context(e), "They did not answer last time. This is the last try.", text("CALL")].join("\n\n"), plusDays(today, 2));
       if (m?.bounced_at) await addTask(e, "bounce", "RESEARCH", `Find a working email for ${who}`, [...context(e), `The email to ${addr} bounced. Update it in X3.`].join("\n\n"), today);
       if (m && m.opened >= 2) await addTask(e, "opened", phoneOf(p!) ? "CALL" : "LINKEDIN_MESSAGE", `${who} opened ${m.opened} emails (${s(c?.name)})`, [...context(e), "Opens are an estimate, but two or more is a good moment to reach out.", text(phoneOf(p!) ? "CALL" : "LINKEDIN_MESSAGE")].join("\n\n"), today);
-      const fresh = (liveSignals.get(e.companyId) ?? []).find((g) => g._age <= 7 && s(g.createdAt).slice(0, 10) > s(e.startedOn).slice(0, 10));
+      const fresh = (liveSignals.get(e.companyId) ?? []).find((g) => g._dated && g._age <= 7 && s(g.createdAt).slice(0, 10) > s(e.startedOn).slice(0, 10));
       if (fresh && url(p!.linkedinLink)) await addTask(e, `signal-${fresh.id}`, "LINKEDIN_MESSAGE", `New signal at ${s(c?.name)}: message ${who}`, [...context(e), `**New:** ${s(fresh.summary) || s(fresh.name)}`].join("\n\n"), today);
     });
   }
@@ -399,7 +399,7 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
   for (const c of companies) {
     const sigs = (liveSignals.get(c.id) ?? []).sort((a, b) => b._score - a._score);
     const cats = new Map<string, Rec>();
-    for (const g of sigs) for (const k of categoriesOf(g)) if (!cats.has(k)) cats.set(k, g);
+    for (const g of sigs) if (g._dated) for (const k of categoriesOf(g)) if (!cats.has(k)) cats.set(k, g);
     const score = Math.round(sigs.reduce((n, g) => n + g._score, 0) * 10) / 10;
     const fits = c.prodtusFitScore === null || c.prodtusFitScore === undefined ? Number(c.prodtusIcpScore ?? 0) >= (opts.minIcp ?? 50) : Number(c.prodtusFitScore) >= (opts.minFit ?? 6);
     const tools = `${s(c.prodtusTechnologies)} ${s(c.prodtusToolsSeen)}`;
