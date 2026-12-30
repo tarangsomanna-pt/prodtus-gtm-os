@@ -83,19 +83,24 @@ export function countryFromText(t: string): "United Arab Emirates" | "India" | u
 }
 export const SOFTWARE = /\b(saas|software|platform|ai|agentic|cloud|api|automation|crm|devtool|developer tools?|cybersecurity|analytics|b2b tech|enterprise tech|fintech infrastructure|hr ?tech|martech|proptech software)\b/i;
 
-const FUND_VERB = "raises|raised|secures|secured|bags|bagged|closes|closed|lands|landed|nabs|receives|attracts";
+const FUND_VERB = "raises|raised|secures|secured|bags|bagged|closes|closed|lands|landed|nabs|receives|attracts|announces|unveils";
 const LEAD_VERB = "appoints|names|hires|ropes in|onboards";
 const LAUNCH_VERB = "launches|unveils|rolls out";
 const EXPAND_VERB = "expands|enters|opens|sets up";
 const MONEY = /(\$|₹|\brs\.?\s?\d|\binr\b|\busd\b|\baed\b|\bdh\s?\d|\d+(\.\d+)?\s?(k|m|mn|million|cr|crore|lakh|bn|billion)\b|\bseed\b|\bseries [a-e]\b|\bpre-series\b|\bangel\b)/i;
 /** Investors' own funds, stock-market listings, round-ups and rumours. */
 const NOT_A_COMPANY_ROUND = /\b(fund (i{1,3}|iv|v|\d)|(first|second|third|new|debut) fund|venture capital fund|ipo|drhp|startups? (raised|funding)|funding (wrap|tracker|and acquisitions)|roundup|in talks|set to raise|to raise|this week)\b/i;
+/** Rounds of $100M and up: far past the 10 to 30 people we look for. */
+const TOO_BIG = /(\$|usd\s?)\s?\d{3,}(\.\d+)?\s?(m|mn|million)\b|\d\s?(b|bn|billion)\b/i;
+/** The headline itself has to point at the UAE or India: search feeds for a country also carry everybody else's news. */
+const countryInHeadline = (t: string) => countryFromText(t) ?? (/₹|\brs\.?\s?\d|\b(crore|lakh|inr)\b|\d\s?cr\b/i.test(t) ? "India" : /\b(aed|emirat\w*|hub71|difc|adgm)\b|\bdhs?\s?\d/i.test(t) ? "United Arab Emirates" : undefined);
+const FROM_ELSEWHERE = /^(\W*)(saudi|riyadh|egypt|cairo|morocc|jordan|kuwait|qatar|bahrain|oman|lebanon|pakistan|turk|israel|singapore|london|uk|us|american|british|chinese|african|nigeria|kenya)/i;
 const LEADER = /\b(chief|ceo|cro|cto|cpo|cmo|vp|vice president|head of|president|country (head|manager)|managing director)\b/i;
 const GENERIC = new Set("the exclusive breaking uae uae's dubai dubai's india india's indian abu dhabi saudi mena bengaluru mumbai delhi pune hyderabad chennai startup start-up startups platform firm company maker provider saas ai fintech edtech healthtech proptech agritech insurtech b2b tech software enterprise deeptech cybersecurity based ex-google how why".split(" "));
 
 /** The name just before the verb: "Dubai-based SaaS startup Acme Labs raises" gives "Acme Labs". */
 export function subjectName(before: string): string {
-  const words = before.replace(/["“”‘’]/g, "").replace(/^.*-backed\s+/i, "").replace(/^[^:]{0,30}:\s*/, "").trim().split(/\s+/);
+  const words = before.replace(/’/g, "'").replace(/^.*'s\s+/, "").replace(/["“”‘]/g, "").replace(/^.*-backed\s+/i, "").replace(/^[^:]{0,30}:\s*/, "").trim().split(/\s+/);
   const run: string[] = [];
   for (let i = words.length - 1; i >= 0 && run.length < 4; i--) {
     const w = words[i]!.replace(/,$/, "");
@@ -112,10 +117,10 @@ export function subjectName(before: string): string {
 export type FoundSignal = { company: string; type: SignalType; title: string; link: string; date: string; country?: string; software: boolean };
 
 /** One news item to a signal. Undefined when it does not clearly say who did what. */
-export function signalFromNews(item: NewsItem & { description?: string }, feed: { country?: string }): FoundSignal | undefined {
+export function signalFromNews(item: NewsItem & { description?: string }, feed: { country?: string; search?: boolean }): FoundSignal | undefined {
   const title = (item.title.split("\n")[0] ?? "").replace(/\s+-\s+[^-]{2,40}$/, "").trim();
   const t = Date.parse(item.pubDate);
-  if (!title || !Number.isFinite(t) || NOT_A_COMPANY_ROUND.test(title)) return undefined;
+  if (!title || !Number.isFinite(t) || NOT_A_COMPANY_ROUND.test(title) || TOO_BIG.test(title) || FROM_ELSEWHERE.test(title)) return undefined;
   const text = `${title} ${s(item.description).replace(/<[^>]+>/g, " ")}`;
   let type: SignalType | undefined, company = "";
   const cut = (verbs: string) => title.match(new RegExp(`^(.{2,90}?)\\s+(?:${verbs})\\b(.*)$`, "i"));
@@ -128,8 +133,8 @@ export function signalFromNews(item: NewsItem & { description?: string }, feed: 
     const led = title.match(/\b(?:leads?|led)\b.{2,40}\bround (?:in|of|for)\s+(.{2,70})$/i);
     if (led && MONEY.test(title)) (type = "FUNDING"), (company = subjectName(led[1]!));
   }
-  if (!type || coreName(company).replace(/[^a-z0-9]/g, "").length < 3) return undefined;
-  return { company, type, title: title.slice(0, 280), link: item.link, date: new Date(t).toISOString().slice(0, 10), country: countryFromText(text) ?? feed.country, software: SOFTWARE.test(text) };
+  if (!type || !/[a-z]/i.test(company) || coreName(company).replace(/[^a-z0-9]/g, "").length < 3) return undefined;
+  return { company, type, title: title.slice(0, 280), link: item.link, date: new Date(t).toISOString().slice(0, 10), country: feed.search ? countryInHeadline(title) : countryFromText(text) ?? feed.country, software: SOFTWARE.test(text) };
 }
 
 const NOT_COMPANY_SITE = /(facebook|twitter|x|linkedin|instagram|youtube|t|google|apple|whatsapp|telegram|medium|crunchbase|wikipedia|bit|goo|wp|wordpress|gravatar|feedburner|tracxn)\.(com|co|me|org|ly|gl)$/i;

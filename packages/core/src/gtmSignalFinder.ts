@@ -11,21 +11,21 @@ import { coreName, parseRss, type Fetcher } from "./webEnrich";
  * otherwise a person adds the website. Nothing is ever matched to an X3 company by name.
  */
 export const GTM_SIGNAL_FINDER_WORKFLOW_KEY = "gtm_signal_finder_v1";
-export type Feed = { name: string; url: string; country?: string };
+export type Feed = { name: string; url: string; country?: string; /** A news search: its country is what we asked for, not what the article is about. */ search?: boolean };
 
 const google = (q: string, gl: "IN" | "AE") => `https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:14d`)}&hl=en-${gl}&gl=${gl}&ceid=${gl}:en`;
 export const DEFAULT_FEEDS: Feed[] = [
   { name: "Inc42", url: "https://inc42.com/feed/", country: "India" },
   { name: "Entrackr", url: "https://entrackr.com/rss", country: "India" },
   { name: "Wamda", url: "https://www.wamda.com/feed" },
-  { name: "Google News UAE funding", url: google('(SaaS OR software OR AI OR platform) (raises OR secures) (Dubai OR "Abu Dhabi" OR UAE) startup', "AE"), country: "United Arab Emirates" },
-  { name: "Google News India funding", url: google("(B2B OR SaaS OR AI) startup (raises OR secures OR bags) India", "IN"), country: "India" },
-  { name: "Google News India rounds", url: google("startup raises crore (AI OR SaaS OR software)", "IN"), country: "India" },
-  { name: "Google News UAE leaders", url: google('(SaaS OR software OR AI) appoints ("chief revenue officer" OR "head of sales" OR CEO) (Dubai OR UAE)', "AE"), country: "United Arab Emirates" },
-  { name: "Google News India leaders", url: google("(SaaS OR software OR AI) appoints chief revenue officer India", "IN"), country: "India" },
+  { name: "Google News UAE funding", url: google('(SaaS OR software OR AI OR platform) (raises OR secures) (Dubai OR "Abu Dhabi" OR UAE) startup', "AE"), search: true },
+  { name: "Google News India funding", url: google("(B2B OR SaaS OR AI) startup (raises OR secures OR bags) India", "IN"), search: true },
+  { name: "Google News India rounds", url: google("startup raises crore (AI OR SaaS OR software)", "IN"), search: true },
+  { name: "Google News UAE leaders", url: google('(SaaS OR software OR AI) appoints ("chief revenue officer" OR "head of sales" OR CEO) (Dubai OR UAE)', "AE"), search: true },
+  { name: "Google News India leaders", url: google("(SaaS OR software OR AI) appoints chief revenue officer India", "IN"), search: true },
 ];
 
-export type FinderOptions = { feeds?: Feed[]; maxNew?: number; maxAgeDays?: number; now?: () => Date; fetcher?: Fetcher; executionId?: string };
+export type FinderOptions = { feeds?: Feed[]; maxNew?: number; maxPerFeed?: number; maxAgeDays?: number; now?: () => Date; fetcher?: Fetcher; executionId?: string };
 
 export async function runGtmSignalFinder(deps: ProcessDeps, opts: FinderOptions = {}) {
   const now = (opts.now ?? (() => new Date()))(), t0 = Date.now();
@@ -55,7 +55,7 @@ export async function runGtmSignalFinder(deps: ProcessDeps, opts: FinderOptions 
         read++;
         const f = signalFromNews(item, feed);
         if (!f || !f.software || !f.country || links.has(f.link) || events.has(`${nameKey(f.company)}|${f.type}`)) continue;
-        if (now.getTime() - Date.parse(f.date) > (opts.maxAgeDays ?? 30) * 86_400_000 || created.length >= (opts.maxNew ?? 15)) continue;
+        if (now.getTime() - Date.parse(f.date) > (opts.maxAgeDays ?? 30) * 86_400_000 || created.length >= (opts.maxNew ?? 15) || kept >= (opts.maxPerFeed ?? 5)) continue;
         const article = /^https:\/\/news\.google\.com/.test(f.link) ? undefined : await fetcher(f.link).catch(() => undefined);
         const site = article?.status === 200 ? companySiteInArticle(article.text, f.company, f.link) : undefined;
         const j = await call<any>("POST", "/rest/signals", {

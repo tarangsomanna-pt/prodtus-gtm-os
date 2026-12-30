@@ -38,6 +38,12 @@ describe("signals", () => {
     expect(signalFromNews(news("Roots Ventures leads $2.5 Mn seed round in SaaS startup Zentrix"), { country: "India" })).toMatchObject({ company: "Zentrix", type: "FUNDING" });
     expect(signalFromNews(news("Big Group-Backed Zentrix raises Rs 12 crore for its AI platform"), {})).toMatchObject({ company: "Zentrix" });
     for (const t of ["Acme Capital raises $20 million for second fund backing SaaS startups", "Acme Labs set to raise $6 Mn for its AI platform", "Acme Labs closes $5M IPO for its software"]) expect(signalFromNews(news(t), {})).toBeUndefined();
+    // A country search also returns other countries' news and rounds far too big for us.
+    const search = { search: true };
+    expect(signalFromNews(news("Dubai’s Zentrix unveils $2M pre-seed for AI agents"), search)).toMatchObject({ company: "Zentrix", type: "FUNDING", country: "United Arab Emirates" });
+    expect(signalFromNews(news("Zentrix raises ₹15 Cr for its AI platform"), search)).toMatchObject({ company: "Zentrix", country: "India" });
+    expect(signalFromNews(news("Zentrix raises $4M for its AI platform"), search)?.country).toBeUndefined();
+    for (const t of ["Saudi startup Zentrix raises $4M for AI agents in the UAE", "Zentrix lands $1.3B for AI data centres in Abu Dhabi", "Zentrix secures $400M for AI in India"]) expect(signalFromNews(news(t), search)).toBeUndefined();
     expect(signalFromNews(news("Why SaaS valuations are changing"), {})).toBeUndefined();
     expect(signalFromNews(news("Minister raises concerns about software exports"), {})).toBeUndefined();
   });
