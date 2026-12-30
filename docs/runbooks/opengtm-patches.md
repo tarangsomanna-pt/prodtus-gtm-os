@@ -10,7 +10,7 @@ P=../prodtus-gtm-os/infra/opengtm/patches/0001-open-tracking.patch
 git apply --check "$P" && git apply "$P"
 grep -q '^OUTREACH_TRACK_OPENS=' .env || printf '%s\n' \
   'OUTREACH_TRACK_OPENS=1' 'OUTREACH_UTM_HOSTS=prodtus.com' >> .env
-grep '^OUTREACH_PUBLIC_BASE_URL=' .env                # expect https://boomerang.prodtus.com
+grep "^OUTREACH_PUBLIC_BASE_URL=" .env   # must be https://boomerang.prodtus.com; set it if it is empty
 # note the current image ids first (docker images | grep opengtm), so the old build can be put back
 docker compose -f docker-compose.yml -f ../prodtus-gtm-os/infra/opengtm/compose.prodtus.yml up -d --build api-go worker-go
 ```

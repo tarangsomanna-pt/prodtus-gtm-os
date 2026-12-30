@@ -139,6 +139,9 @@ export class BoomerangOutreach {
 /** Marks our sequences, so renaming one in Boomerang does not make a second. */
 const marker = (c: Category) => `[prodtus:${c}]`;
 
+/** The 4-mail sequence as Boomerang takes it. Boomerang always creates it as a draft. */
+export const draftSequence = (c: (typeof CAMPAIGN_SEEDS)[number]) => ({ name: c.name, description: `${c.who} ${marker(c.category)}`, steps: c.mails, daily_limit: 20, send_window_start: 9, send_window_end: 18, send_window_tz: "Asia/Kolkata", consent_basis: "legitimate_interest" });
+
 const STATE_TYPE: Record<string, SignalType> = { funding: "FUNDING", hiring: "HIRING", leadership_change: "NEW_LEADER", expansion: "EXPANSION", product_launch: "LAUNCH" };
 
 export type GtmFlowOptions = {
@@ -217,7 +220,7 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
     for (const c of CAMPAIGN_SEEDS) {
       let q = all.find((x) => s(x.description).includes(marker(c.category)));
       if (!q) try {
-        q = await mail.createDraft({ name: c.name, description: `${c.who} ${marker(c.category)}`, steps: c.mails, daily_limit: 20, send_window_start: 9, send_window_end: 18, send_window_tz: "Asia/Kolkata", consent_basis: "legitimate_interest" });
+        q = await mail.createDraft(draftSequence(c));
         count("sequences_created");
       } catch (e) {
         if (!(e instanceof HttpError) || e.status !== 403) throw e;
