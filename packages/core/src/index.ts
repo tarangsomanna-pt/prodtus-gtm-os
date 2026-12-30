@@ -26,3 +26,8 @@ export * from "./crm";
 export * from "./webEnrich";
 export * from "./mailBrand";
 export * from "./boomerangEnrich";
+export * from "./gtmSignals";
+export * from "./gtmContacts";
+export * from "./gtmContent";
+export * from "./gtmFlow";
+export * from "./gtmSignalFinder";

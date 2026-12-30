@@ -7,6 +7,8 @@ export function createTwentyFake({ failNext = [] } = {}) {
   const people = new Map();
   const notes = new Map();
   const noteTargets = new Map();
+  // Custom objects of the GTM flow (ADR 0015).
+  const signals = new Map(), tasks = new Map(), taskTargets = new Map(), gtmCampaigns = new Map(), gtmCampaignSteps = new Map(), gtmEnrolments = new Map();
   const calls = [];
   const failures = [...failNext]; // e.g. [{ method: "POST", path: "/rest/companies", status: 503 }]
 
@@ -44,9 +46,9 @@ export function createTwentyFake({ failNext = [] } = {}) {
     }
     const body = req.body ? JSON.parse(req.body) : undefined;
     let m;
-    const stores = { companies, people, notes, noteTargets };
-    const one = { companies: "Company", people: "Person", notes: "Note", noteTargets: "NoteTarget" };
-    if ((m = /^\/rest\/(companies|people|notes|noteTargets)$/.exec(u.pathname))) {
+    const stores = { companies, people, notes, noteTargets, signals, tasks, taskTargets, gtmCampaigns, gtmCampaignSteps, gtmEnrolments };
+    const one = { companies: "Company", people: "Person", notes: "Note", noteTargets: "NoteTarget", signals: "Signal", tasks: "Task", taskTargets: "TaskTarget", gtmCampaigns: "GtmCampaign", gtmCampaignSteps: "GtmCampaignStep", gtmEnrolments: "GtmEnrolment" };
+    if ((m = /^\/rest\/(companies|people|notes|noteTargets|signals|tasks|taskTargets|gtmCampaigns|gtmCampaignSteps|gtmEnrolments)$/.exec(u.pathname))) {
       const store = stores[m[1]];
       if (req.method === "GET") {
         const flt = parseFilter(u.searchParams.get("filter"));
@@ -66,7 +68,7 @@ export function createTwentyFake({ failNext = [] } = {}) {
         return json(201, { data: { ["create" + one[m[1]]]: rec } });
       }
     }
-    if ((m = /^\/rest\/(companies|people|notes|noteTargets)\/([^/]+)$/.exec(u.pathname))) {
+    if ((m = /^\/rest\/(companies|people|notes|noteTargets|signals|tasks|taskTargets|gtmCampaigns|gtmCampaignSteps|gtmEnrolments)\/([^/]+)$/.exec(u.pathname))) {
       const store = stores[m[1]];
       const rec = store.get(decodeURIComponent(m[2]));
       if (!rec) return json(404, { error: "not found" });
@@ -83,5 +85,5 @@ export function createTwentyFake({ failNext = [] } = {}) {
     }
     return json(404, { error: "not faked: " + u.pathname });
   }
-  return { companies, people, notes, noteTargets, calls, http, failures };
+  return { companies, people, notes, noteTargets, signals, tasks, taskTargets, gtmCampaigns, gtmCampaignSteps, gtmEnrolments, calls, http, failures };
 }

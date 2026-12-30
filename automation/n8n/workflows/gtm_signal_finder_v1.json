@@ -1,0 +1,94 @@
+{
+  "id": "PrdtsGtmFindV1a1",
+  "name": "gtm_signal_finder_v1",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a1b2c3d4-0011-4000-8000-000000000001",
+      "name": "Every 6 hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0011-4000-8000-000000000002",
+      "name": "Run now (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a1b2c3d4-0011-4000-8000-000000000003",
+      "name": "Find new signals in free news feeds",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// gtm_signal_finder_v1: free news feeds to X3 signals (ADR 0015). No Claude, no paid key.\n// Logic and feed list: packages/core/src/gtmSignalFinder.ts, bundled by scripts/build-workflows.mjs.\nconst SETTINGS = { maxNew: 15, maxAgeDays: 30 };\nconst core = require('@prodtus/core');\nconst lib = ((module) => {\nvar N=Object.defineProperty;var H=Object.getOwnPropertyDescriptor;var v=Object.getOwnPropertyNames;var P=Object.prototype.hasOwnProperty;var W=(t,n)=>{for(var e in n)N(t,e,{get:n[e],enumerable:!0})},j=(t,n,e,s)=>{if(n&&typeof n==\"object\"||typeof n==\"function\")for(let r of v(n))!P.call(t,r)&&r!==e&&N(t,r,{get:()=>n[r],enumerable:!(s=H(n,r))||s.enumerable});return t};var M=t=>j(N({},\"__esModule\",{value:!0}),t);var ce={};W(ce,{runGtmSignalFinder:()=>G});module.exports=M(ce);var B=require(\"crypto\"),h=require(\"@prodtus/core\"),X=require(\"@prodtus/core\"),A=require(\"@prodtus/core\"),Y=require(\"@prodtus/core\");var m=(t,n,e,s,r=200)=>({id:t,name:n,type:\"waterfall\",target_field:e,waterfall:s,width:r}),z=[{id:\"company\",name:\"Company\",type:\"lead_field\",lead_field:\"company\",width:200},{id:\"website\",name:\"Website\",type:\"lead_field\",lead_field:\"website\",width:200},m(\"about\",\"What they do\",\"description\",[\"deep_scraper\",\"jsonld_firmographics\",\"website_scraper\"],300),m(\"company_linkedin\",\"Company LinkedIn\",\"linkedin_url\",[\"jsonld_firmographics\",\"deep_scraper\",\"website_scraper\",\"social_finder\"],220),m(\"tech\",\"Tools on their site\",\"technologies\",[\"tech_stack\"],220),m(\"city\",\"City\",\"city\",[\"jsonld_firmographics\"],140),m(\"founded\",\"Founded\",\"founding_year\",[\"jsonld_firmographics\"],110),m(\"company_email\",\"Company email\",\"email\",[\"deep_scraper\",\"jsonld_firmographics\",\"website_scraper\"],200),m(\"company_phone\",\"Company phone\",\"phone\",[\"deep_scraper\",\"jsonld_firmographics\",\"website_scraper\"],160),m(\"open_roles\",\"Possible open roles (check)\",\"hiring_signals\",[\"ats_hiring\"],240)],pe=z.filter(t=>t.type===\"waterfall\").map(t=>t.id);function K(t,n){if(/^https?:\\/\\//i.test(t))return t;let[,e=\"https:\",s=\"\",r=\"/\"]=n.match(/^(https?:)\\/\\/([^/?#]+)([^?#]*)/i)??[];return t.startsWith(\"//\")?e+t:t.startsWith(\"/\")?`${e}//${s}${t}`:`${e}//${s}${r.slice(0,r.lastIndexOf(\"/\")+1)||\"/\"}${t}`}var x=(t=h.fetchHttp)=>async n=>{let e=n;for(let s=0;s<6;s++){let r=await t({method:\"GET\",url:e,timeoutMs:12e3,headers:{\"user-agent\":\"Mozilla/5.0 (compatible; ProdtusResearch/1.0)\",accept:\"text/html,application/xhtml+xml,application/rss+xml;q=0.9,*/*;q=0.8\"}}),o=r.headers.location;if(r.status<300||r.status>=400||!o)return{status:r.status,text:r.text.slice(0,2e6)};e=K(o,e)}return{status:310,text:\"\"}};var S=require(\"@prodtus/core\"),I=require(\"@prodtus/core\");var q=t=>t==null?\"\":String(t).trim();var V=/\\b(uae|u\\.a\\.e|united arab emirates|dubai|abu dhabi|sharjah|difc|adgm|hub71)\\b/i,Z=/\\b(india|indian|bengaluru|bangalore|mumbai|delhi|gurugram|gurgaon|noida|hyderabad|chennai|pune|kolkata|ahmedabad|kochi|jaipur)\\b/i;function J(t){let n=t.search(V),e=t.search(Z);if(!(n<0&&e<0))return e<0||n>=0&&n<=e?\"United Arab Emirates\":\"India\"}var C=/\\b(saas|software|platform|ai|agentic|cloud|api|automation|crm|devtool|developer tools?|cybersecurity|analytics|b2b tech|enterprise tech|fintech infrastructure|hr ?tech|martech|proptech software)\\b/i,Q=\"raises|raised|secures|secured|bags|bagged|closes|closed|lands|landed|nabs|receives|attracts\",ee=\"appoints|names|hires|ropes in|onboards\",te=\"launches|unveils|rolls out\",ne=\"expands|enters|opens|sets up\",re=/(\\$|₹|\\brs\\.?\\s?\\d|\\binr\\b|\\busd\\b|\\baed\\b|\\bdh\\s?\\d|\\d+(\\.\\d+)?\\s?(k|m|mn|million|cr|crore|lakh|bn|billion)\\b|\\bseed\\b|\\bseries [a-e]\\b|\\bpre-series\\b|\\bangel\\b)/i,se=/\\b(chief|ceo|cro|cto|cpo|cmo|vp|vice president|head of|president|country (head|manager)|managing director)\\b/i,R=new Set(\"the exclusive breaking uae uae's dubai dubai's india india's indian abu dhabi saudi mena bengaluru mumbai delhi pune hyderabad chennai startup start-up startups platform firm company maker provider saas ai fintech edtech healthtech proptech agritech insurtech b2b tech software enterprise deeptech cybersecurity based ex-google how why\".split(\" \"));function b(t){let n=t.replace(/[\"“”‘’]/g,\"\").replace(/^[^:]{0,30}:\\s*/,\"\").trim().split(/\\s+/),e=[];for(let s=n.length-1;s>=0&&e.length<4;s--){let r=n[s].replace(/,$/,\"\");if(!/^[A-Z0-9]|^[a-z]+[A-Z]|\\.[a-z]{2,3}$/.test(r)&&!(e.length===0&&/^[a-z][\\w.]+$/.test(r)&&!R.has(r))||/-based$/i.test(r)||(e.unshift(r),!/^[A-Z0-9]/.test(r)&&!/[A-Z.]/.test(r)))break}for(;e.length&&R.has(e[0].toLowerCase());)e.shift();for(;e.length&&R.has(e[e.length-1].toLowerCase())&&e.length>1&&/^(startup|platform|firm|company|maker|provider)$/i.test(e[e.length-1]);)e.pop();return e.join(\" \").replace(/'s$/i,\"\").trim()}function $(t,n){let e=(t.title.split(`\n`)[0]??\"\").replace(/\\s+-\\s+[^-]{2,40}$/,\"\").trim(),s=Date.parse(t.pubDate);if(!e||!Number.isFinite(s))return;let r=`${e} ${q(t.description).replace(/<[^>]+>/g,\" \")}`,o,p=\"\",l=w=>e.match(new RegExp(`^(.{2,90}?)\\\\s+(?:${w})\\\\b(.*)$`,\"i\")),c=l(Q);if(c&&re.test(c[2]??\"\")&&(o=\"FUNDING\",p=b(c[1])),!o&&(c=l(ee))&&se.test(c[2]??\"\")&&(o=\"NEW_LEADER\",p=b(c[1])),!o&&(c=l(ne))&&/\\b(office|market|operations|middle east|gcc|uae|dubai|india)\\b/i.test(c[2]??\"\")&&(o=\"EXPANSION\",p=b(c[1])),!o&&(c=l(te))&&C.test(c[2]??\"\")&&(o=\"LAUNCH\",p=b(c[1])),!(!o||(0,I.coreName)(p).replace(/[^a-z0-9]/g,\"\").length<3))return{company:p,type:o,title:e.slice(0,280),link:t.link,date:new Date(s).toISOString().slice(0,10),country:J(r)??n.country,software:C.test(r)}}var ie=/(facebook|twitter|x|linkedin|instagram|youtube|t|google|apple|whatsapp|telegram|medium|crunchbase|wikipedia|bit|goo|wp|wordpress|gravatar|feedburner|tracxn)\\.(com|co|me|org|ly|gl)$/i;function U(t,n,e){let s=(0,I.coreName)(n).replace(/[^a-z0-9]/g,\"\");if(s.length<4)return;let r=(0,S.normaliseDomain)(e),o=new Set;for(let p of t.matchAll(/href=[\"'](https?:\\/\\/[^\"'#\\s]+)[\"']/gi)){let l=(0,S.normaliseDomain)(p[1]);if(!l||l===r||ie.test(l))continue;let c=l.split(\".\").slice(0,-1).join(\"\").replace(/[^a-z0-9]/g,\"\");c.includes(s)&&c.length<=s.length+8&&o.add(l)}return o.size===1?[...o][0]:void 0}var F=require(\"@prodtus/core\"),E=require(\"@prodtus/core\"),ae=\"gtm_signal_finder_v1\",_=(t,n)=>`https://news.google.com/rss/search?q=${encodeURIComponent(`${t} when:14d`)}&hl=en-${n}&gl=${n}&ceid=${n}:en`,oe=[{name:\"Inc42\",url:\"https://inc42.com/feed/\",country:\"India\"},{name:\"Entrackr\",url:\"https://entrackr.com/rss\",country:\"India\"},{name:\"Wamda\",url:\"https://www.wamda.com/feed\"},{name:\"The SaaS News\",url:\"https://www.thesaasnews.com/rss.xml\"},{name:\"Google News UAE funding\",url:_('(SaaS OR software) (raises OR secures) (Dubai OR \"Abu Dhabi\" OR UAE)',\"AE\"),country:\"United Arab Emirates\"},{name:\"Google News India funding\",url:_(\"SaaS startup raises (seed OR pre-series OR series) India\",\"IN\"),country:\"India\"},{name:\"Google News UAE leaders\",url:_('(SaaS OR software) appoints (\"chief revenue officer\" OR \"head of sales\" OR CEO) (Dubai OR UAE)',\"AE\"),country:\"United Arab Emirates\"},{name:\"Google News India leaders\",url:_('SaaS appoints (\"chief revenue officer\" OR \"head of sales\" OR \"VP sales\") India',\"IN\"),country:\"India\"}];async function G(t,n={}){let e=(n.now??(()=>new Date))(),s=Date.now(),r=n.fetcher??x(),o=(a,d,u)=>t.twenty.call(a,d,u,a===\"POST\"),p=[];for(let a=\"\",d=0;d<100;d++){let u=await o(\"GET\",`/rest/signals?limit=60${a?`&starting_after=${encodeURIComponent(a)}`:\"\"}`);if(p.push(...u.data.signals??[]),!u.pageInfo?.hasNextPage)break;a=u.pageInfo.endCursor}let l=a=>(0,E.coreName)(a).replace(/[^a-z0-9]/g,\"\"),c=new Set(p.map(a=>String(a.sourceLink?.primaryLinkUrl??\"\")).filter(Boolean)),w=new Set(p.filter(a=>a.foundCompanyName).flatMap(a=>(a.signalType??[]).map(d=>`${l(a.foundCompanyName)}|${d}`))),k={},g=[],y=[],O=0;for(let a of n.feeds??oe)try{let d=await r(a.url),u=d.status===200?(0,E.parseRss)(d.text):[],T=0;for(let L of u){O++;let i=$(L,a);if(!i||!i.software||!i.country||c.has(i.link)||w.has(`${l(i.company)}|${i.type}`)||e.getTime()-Date.parse(i.date)>(n.maxAgeDays??30)*864e5||y.length>=(n.maxNew??15))continue;let D=/^https:\\/\\/news\\.google\\.com/.test(i.link)?void 0:await r(i.link).catch(()=>{}),f=D?.status===200?U(D.text,i.company,i.link):void 0;if(!(await o(\"POST\",\"/rest/signals\",{name:`${i.company}: ${i.title}`.slice(0,200),market:\"CURRENT_TARGET\",signalType:[i.type],strength:i.type===\"FUNDING\"?\"FRESH\":\"MEDIUM\",signalStatus:f?\"ACTIVE\":\"RECHECK\",summary:i.title,signalDate:i.date,sourceName:a.name,sourceLink:{primaryLinkUrl:i.link,primaryLinkLabel:\"\"},foundCompanyName:i.company,...f?{foundWebsite:`https://${f}`}:{flowStatus:\"NEEDS_WEBSITE\"}})).data?.createSignal?.id)throw new F.HttpError(\"twenty\",0,\"X3 did not return the new signal\",!1);c.add(i.link),w.add(`${l(i.company)}|${i.type}`),y.push(`${i.company} (${i.type}${f?`, ${f}`:\", website needed\"})`),T++}k[a.name]=d.status===200?`${u.length} read, ${T} kept`:`answered ${d.status}`,d.status!==200&&g.push(`${a.name}: ${d.status}`)}catch(d){k[a.name]=\"failed\",g.push(`${a.name}: ${d.message.slice(0,100)}`)}return await t.store.append(\"workflow_runs\",{run_id:`finder-${e.toISOString()}`,workflow_key:ae,workflow_version:\"1.0.0\",trigger_source:\"schedule\",entity_ref:\"\",status:g.length?\"failed\":\"succeeded\",started_at:e.toISOString(),finished_at:new Date(e.getTime()+Date.now()-s).toISOString(),duration_ms:Date.now()-s,correlation_id:\"\",n8n_execution_id:n.executionId??\"\",error_summary:g.join(\"; \").slice(0,300)}),{read:O,created:y.length,signals:y,feeds:k,failures:g}}0&&(module.exports={runGtmSignalFinder});\nreturn module.exports;\n})({ exports: {} });\nreturn [{ json: await lib.runGtmSignalFinder(core.depsFrom($env), { ...SETTINGS, executionId: $execution.id }) }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Every 6 hours": {
+      "main": [
+        [
+          {
+            "node": "Find new signals in free news feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (manual)": {
+      "main": [
+        [
+          {
+            "node": "Find new signals in free news feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "PrdtsErrorV1a001",
+    "executionTimeout": 280
+  },
+  "meta": {
+    "prodtus": {
+      "workflow_key": "gtm_signal_finder_v1",
+      "version": "1.0.0"
+    }
+  },
+  "tags": [],
+  "pinData": {}
+}

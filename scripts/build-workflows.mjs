@@ -21,14 +21,16 @@ const IDS = {
   icp_scoring_v1: "PrdtsIcpScoreV1a",
   provider_event_ingestion_v1: "PrdtsProvEvtV1a1",
   boomerang_enrichment_v1: "3H3EVMUsNV84cKym",
+  gtm_flow_v1: "PrdtsGtmFlowV1a1",
+  gtm_signal_finder_v1: "PrdtsGtmFindV1a1",
 };
 
 /** One core module as `lib`, small enough to live in a Code node; what it imports comes from the deployed @prodtus/core. */
-const bundleModule = (name) => {
+const bundleModule = (name, fn) => {
   const js = buildSync({
-    stdin: { contents: `export { runBoomerangEnrichment } from "./${name}";`, resolveDir: path.join(root, "packages/core/src"), loader: "ts" },
+    stdin: { contents: `export { ${fn} } from "./${name}";`, resolveDir: path.join(root, "packages/core/src"), loader: "ts" },
     bundle: true, write: false, minify: true, format: "cjs", platform: "node", target: "node20",
-    external: ["./http", "./identity", "./opengtm", "./webEnrich", "node:crypto"],
+    external: ["./http", "./identity", "./opengtm", "./webEnrich", "./icpScoring", "node:crypto"],
   }).outputFiles[0].text.trim()
     .replace(/require\("\.\/\w+"\)/g, 'require("@prodtus/core")').replace('require("node:crypto")', 'require("crypto")');
   return `const lib = ((module) => {\n${js}\nreturn module.exports;\n})({ exports: {} });`;
@@ -410,7 +412,7 @@ const boomerangEnrich = {
     { id: "a1b2c3d4-0009-4000-8000-000000000002", name: "Run now (manual)", type: "n8n-nodes-base.manualTrigger", typeVersion: 1, position: [0, 200], parameters: {} },
     {
       id: "a1b2c3d4-0009-4000-8000-000000000003", name: "Enrich X3 companies through Boomerang", type: "n8n-nodes-base.code", typeVersion: 2, position: [280, 100],
-      parameters: { mode: "runOnceForAllItems", language: "javaScript", jsCode: code("boomerang-enrich.js").replace("/*__BUNDLE__*/", () => bundleModule("boomerangEnrich")) },
+      parameters: { mode: "runOnceForAllItems", language: "javaScript", jsCode: code("boomerang-enrich.js").replace("/*__BUNDLE__*/", () => bundleModule("boomerangEnrich", "runBoomerangEnrichment")) },
     },
   ],
   connections: {
@@ -423,7 +425,26 @@ const boomerangEnrich = {
   pinData: {},
 };
 
-for (const wf of [intake, reconcile, errorHandler, opengtmSync, workbench, icpScoring, providerEvents, boomerangEnrich]) {
+/** A schedule plus a manual start into one bundled Code node. */
+const bundledJob = ({ key, prefix, every, interval, title, file, module, fn }) => {
+  const id = (i) => `${prefix}-4000-8000-${String(i).padStart(12, "0")}`;
+  return {
+    id: IDS[key], name: key, active: false,
+    nodes: [
+      { id: id(1), name: every, type: "n8n-nodes-base.scheduleTrigger", typeVersion: 1.2, position: [0, 0], parameters: { rule: { interval: [interval] } } },
+      { id: id(2), name: "Run now (manual)", type: "n8n-nodes-base.manualTrigger", typeVersion: 1, position: [0, 200], parameters: {} },
+      { id: id(3), name: title, type: "n8n-nodes-base.code", typeVersion: 2, position: [280, 100], parameters: { mode: "runOnceForAllItems", language: "javaScript", jsCode: code(file).replace("/*__BUNDLE__*/", () => bundleModule(module, fn)) } },
+    ],
+    connections: Object.fromEntries([every, "Run now (manual)"].map((n) => [n, { main: [[{ node: title, type: "main", index: 0 }]] }])),
+    settings: settings({ executionTimeout: 280 }),
+    meta: { prodtus: { workflow_key: key, version: "1.0.0" } },
+    tags: [], pinData: {},
+  };
+};
+const gtmFlow = bundledJob({ key: "gtm_flow_v1", prefix: "a1b2c3d4-0010", every: "Every 10 minutes", interval: { field: "minutes", minutesInterval: 10 }, title: "Move companies and people through the flow", file: "gtm-flow.js", module: "gtmFlow", fn: "runGtmFlow" });
+const gtmFinder = bundledJob({ key: "gtm_signal_finder_v1", prefix: "a1b2c3d4-0011", every: "Every 6 hours", interval: { field: "hours", hoursInterval: 6 }, title: "Find new signals in free news feeds", file: "gtm-signal-finder.js", module: "gtmSignalFinder", fn: "runGtmSignalFinder" });
+
+for (const wf of [intake, reconcile, errorHandler, opengtmSync, workbench, icpScoring, providerEvents, boomerangEnrich, gtmFlow, gtmFinder]) {
   const file = path.join(out, `${wf.name}.json`);
   writeFileSync(file, JSON.stringify(wf, null, 2) + "\n");
   console.log("wrote", path.relative(root, file));
