@@ -1,0 +1,675 @@
+diff --git a/apps/backend-go/cmd/worker/outreach.go b/apps/backend-go/cmd/worker/outreach.go
+index 64a1257c..c6999688 100644
+--- a/apps/backend-go/cmd/worker/outreach.go
++++ b/apps/backend-go/cmd/worker/outreach.go
+@@ -61,6 +61,7 @@ func outreachHandlers(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger, l
+ 		Pool: pool, Secrets: local, Signer: outreachtoken.NewSigner(master, out.PublicBaseURL, out.UnsubTTLDays, nil),
+ 		Mailer: mailer, Caps: caps, Automations: cfg.Flags.AutomationsEnabled, BillingEnabled: cfg.BillingEnabled,
+ 		SendCostUSD: out.SendCostUSD, Thresholds: outreachstore.ThresholdsFrom(out), Log: log,
++		TrackOpens: out.TrackOpens, UTMHosts: strings.FieldsFunc(out.UTMHosts, func(r rune) bool { return r == ',' || r == ' ' }),
+ 	}
+ 	inbound := &outreachinbound.Handler{
+ 		Pool: pool, Secrets: local, Automations: cfg.Flags.AutomationsEnabled, Outreach: out, Executor: cfg.Executor,
+diff --git a/apps/backend-go/internal/api/outreach_coverage_test.go b/apps/backend-go/internal/api/outreach_coverage_test.go
+index d9e52157..b5a6b5ad 100644
+--- a/apps/backend-go/internal/api/outreach_coverage_test.go
++++ b/apps/backend-go/internal/api/outreach_coverage_test.go
+@@ -95,6 +95,9 @@ func TestEveryOutreachRouteIsPortedOrRetained(t *testing.T) {
+ 		t.Fatalf("missing Go draft editor: %s", editSequenceDraftPattern)
+ 	}
+ 	delete(ported, editSequenceDraftPattern)
++	for _, r := range openTrackingPatterns {
++		delete(ported, r)
++	}
+ 	retained := readRetainedOutreach(t)
+ 	// POST /api/campaigns/generate moved to llmroutes.go (WP-LLMROUTES, behind GO_LLM_ROUTES_ENABLED).
+ 	for p := range llmRoutePatterns(t) {
+@@ -150,7 +153,7 @@ func TestEveryOutreachRouteHasFixtureOrIsRetained(t *testing.T) {
+ 	retained := readRetainedOutreach(t)
+ 	rest := map[string]bool{}
+ 	for p := range ported {
+-		if !retained[p] {
++		if !retained[p] && p != openTrackingPatterns[0] && p != openTrackingPatterns[1] {
+ 			rest[p] = true
+ 		}
+ 	}
+diff --git a/apps/backend-go/internal/api/outreachactions.go b/apps/backend-go/internal/api/outreachactions.go
+index 8811f105..71cab27d 100644
+--- a/apps/backend-go/internal/api/outreachactions.go
++++ b/apps/backend-go/internal/api/outreachactions.go
+@@ -50,6 +50,7 @@ func registerOutreachActions(r *httpx.Router, d Deps) {
+ 	r.Handle("POST /api/outreach/sequences/{seq_id}/enroll", http.HandlerFunc(h.enroll), write...)
+ 	r.Handle("POST /api/outreach/sequences/{seq_id}/execute", http.HandlerFunc(h.execute), write...)
+ 	r.Handle("GET /api/outreach/sequences/{seq_id}/stats", http.HandlerFunc(h.stats), read...)
++	r.Handle("GET /api/outreach/performance", http.HandlerFunc(h.performance), read...)
+ 	r.Handle("GET /api/outreach/sequences/{seq_id}/sends", http.HandlerFunc(h.sends), read...)
+ }
+ 
+diff --git a/apps/backend-go/internal/api/outreachopens.go b/apps/backend-go/internal/api/outreachopens.go
+new file mode 100644
+index 00000000..f244558d
+--- /dev/null
++++ b/apps/backend-go/internal/api/outreachopens.go
+@@ -0,0 +1,54 @@
++package api
++
++import (
++	"net/http"
++
++	"github.com/jackc/pgx/v5"
++
++	"github.com/debpalash/OpenGTM/apps/backend-go/internal/httpx"
++	"github.com/debpalash/OpenGTM/apps/backend-go/internal/outreachstore"
++	"github.com/debpalash/OpenGTM/apps/backend-go/internal/tenancy"
++)
++
++// openGIF is a transparent 1x1 GIF.
++var openGIF = []byte("GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
++
++// open serves the tracking image and records the first open of the send its
++// signed address names. The answer is the same image whatever happens: a bad
++// token learns nothing and a mail client never shows a broken picture.
++func (h *pubRoutes) open(w http.ResponseWriter, r *http.Request) {
++	if h.signer != nil && r.Method == http.MethodGet {
++		if ws, key, ok := h.signer.VerifyOpen(r.PathValue("token")); ok {
++			if err := tenancy.InWorkspace(r.Context(), h.d.Pool, ws, func(tx pgx.Tx) error {
++				_, e := outreachstore.MarkSendOpened(r.Context(), tx, ws, key)
++				return e
++			}); err != nil {
++				h.d.logger().Error("outreach public: request failed", "op", "open", "err_type", errTypeName(err))
++			}
++		}
++	}
++	hd := w.Header()
++	hd.Set("Content-Type", "image/gif")
++	hd.Set("Cache-Control", "no-store, max-age=0")
++	hd.Set("X-Content-Type-Options", "nosniff")
++	w.WriteHeader(http.StatusOK)
++	_, _ = w.Write(openGIF)
++}
++
++// performance answers every sequence with sent, opened, replied and bounced per mail.
++func (h actionRoutes) performance(w http.ResponseWriter, r *http.Request) {
++	ws, ok := h.ws(w, r)
++	if !ok {
++		return
++	}
++	var out []outreachstore.SequencePerformance
++	err := tenancy.InWorkspace(r.Context(), h.d.Pool, ws, func(tx pgx.Tx) (e error) {
++		out, e = outreachstore.Performance(r.Context(), tx, ws)
++		return e
++	})
++	if err != nil {
++		h.fail(w, "performance", err)
++		return
++	}
++	httpx.WriteJSON(w, http.StatusOK, map[string]any{"sequences": out})
++}
+diff --git a/apps/backend-go/internal/api/outreachopens_integration_test.go b/apps/backend-go/internal/api/outreachopens_integration_test.go
+new file mode 100644
+index 00000000..a5e050a1
+--- /dev/null
++++ b/apps/backend-go/internal/api/outreachopens_integration_test.go
+@@ -0,0 +1,43 @@
++//go:build integration
++
++package api
++
++import (
++	"net/http"
++	"strings"
++	"testing"
++)
++
++func TestOpenPixelRoute(t *testing.T) {
++	e := newPubEnv(t, pubOpts{})
++	signer := pubSigner(nil)
++	u, err := signer.OpenURL("ws-alpha", "idem:ws-alpha:1")
++	if err != nil {
++		t.Fatal(err)
++	}
++	path := u[strings.Index(u, "/api/"):]
++	opened := func() string {
++		return e.one(t, `SELECT coalesce(string_agg(id::text, ','), '') FROM outreach_sends WHERE opened_at IS NOT NULL AND workspace_id IN ('ws-alpha','ws-beta')`)
++	}
++	get := func(method, p string) {
++		t.Helper()
++		w := pubReq{method: method, path: p, addr: "203.0.113.9:1"}.do(e.pub)
++		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/gif" || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
++			t.Fatalf("%s %s: %d %v", method, p, w.Code, w.Header())
++		}
++	}
++	get("GET", "/api/outreach/open/garbage")
++	get("GET", strings.Replace(path, ".gif", "x.gif", 1))
++	get("HEAD", path)
++	if opened() != "" {
++		t.Fatal("a forged token or HEAD must record nothing")
++	}
++	get("GET", path)
++	get("GET", path)
++	if opened() != "1" {
++		t.Fatalf("exactly send 1 must be opened, got %s", opened())
++	}
++	if st := e.one(t, `SELECT status FROM outreach_sends WHERE id=1`); st != "sent" {
++		t.Fatalf("status changed to %s", st)
++	}
++}
+diff --git a/apps/backend-go/internal/api/outreachpublic.go b/apps/backend-go/internal/api/outreachpublic.go
+index 7cc546e5..5557d94f 100644
+--- a/apps/backend-go/internal/api/outreachpublic.go
++++ b/apps/backend-go/internal/api/outreachpublic.go
+@@ -65,6 +65,7 @@ func registerOutreachPublic(r *httpx.Router, d Deps) {
+ 	} else {
+ 		h.signer = outreachtoken.NewSigner(master, d.Flags.Outreach.PublicBaseURL, d.Flags.Outreach.UnsubTTLDays, nil)
+ 	}
++	r.Handle("GET /api/outreach/open/{token}", http.HandlerFunc(h.open))
+ 	r.Handle("GET /api/outreach/unsubscribe", http.HandlerFunc(h.landing))
+ 	r.Handle("POST /api/outreach/unsubscribe", http.HandlerFunc(h.unsubscribe))
+ 	r.Handle("POST /api/outreach/webhooks/bounce", http.HandlerFunc(h.bounce))
+diff --git a/apps/backend-go/internal/api/outreachscaffold_test.go b/apps/backend-go/internal/api/outreachscaffold_test.go
+index 54ec9bf2..d683a9c6 100644
+--- a/apps/backend-go/internal/api/outreachscaffold_test.go
++++ b/apps/backend-go/internal/api/outreachscaffold_test.go
+@@ -12,6 +12,9 @@ import (
+ // The sequence draft editor was added after the original 22 routes were ported.
+ const editSequenceDraftPattern = "PUT /api/outreach/sequences/{seq_id}/draft"
+ 
++// openTrackingPatterns are the open-tracking additions; Python never had them, so no recorded fixture exists.
++var openTrackingPatterns = []string{"GET /api/outreach/open/{token}", "GET /api/outreach/performance"}
++
+ var outreachPatterns = map[string]bool{
+ 	"GET /api/outreach/sequences":                   true,
+ 	"POST /api/outreach/sequences":                  true,
+@@ -36,6 +39,8 @@ var outreachPatterns = map[string]bool{
+ 	"GET /api/outreach/unsubscribe":                 true,
+ 	"POST /api/outreach/unsubscribe":                true,
+ 	"POST /api/outreach/webhooks/bounce":            true,
++	openTrackingPatterns[0]:                         true,
++	openTrackingPatterns[1]:                         true,
+ }
+ 
+ func outreachDeps(pg, on bool) Deps {
+diff --git a/apps/backend-go/internal/api/outreachsequences_integration_test.go b/apps/backend-go/internal/api/outreachsequences_integration_test.go
+index 3bc2cb1d..0c0363c6 100644
+--- a/apps/backend-go/internal/api/outreachsequences_integration_test.go
++++ b/apps/backend-go/internal/api/outreachsequences_integration_test.go
+@@ -220,6 +220,13 @@ func (e oseqEnv) replay(t *testing.T, order []string, pick func(string) bool) {
+ 			if name == "seq_get_after_put" { // the recorded run activated the sequence through PUT; Go refused (D3)
+ 				wantBody.(map[string]any)["status"] = "paused"
+ 			}
++			// "opened" is now the people whose mail was opened (Python counted an enrolment status nothing ever set).
++			switch name {
++			case "seq_stats_a01": // the seed has two opened sends to two people
++				wantBody.(map[string]any)["opened"] = 2.0
++			case "seq_get_a01_stats": // the seed has no sends
++				wantBody.(map[string]any)["stats"].(map[string]any)["opened"] = 0.0
++			}
+ 			if keys, ok := oseqVolatile[name]; ok { // recorded `volatile` paths: DB now() differs per run
+ 				g, _ := gotBody.(map[string]any)
+ 				for _, k := range keys {
+diff --git a/apps/backend-go/internal/config/outreach.go b/apps/backend-go/internal/config/outreach.go
+index 656b70cc..531328c2 100644
+--- a/apps/backend-go/internal/config/outreach.go
++++ b/apps/backend-go/internal/config/outreach.go
+@@ -20,6 +20,9 @@ type OutreachSettings struct {
+ 	UnsubTTLDays        int     // OUTREACH_UNSUB_TTL_DAYS
+ 	SendCostUSD         float64 // OUTREACH_SEND_COST_USD
+ 
++	TrackOpens bool   // OUTREACH_TRACK_OPENS: a tracking image in the HTML part
++	UTMHosts   string // OUTREACH_UTM_HOSTS: own sites whose links get campaign tags (comma separated)
++
+ 	TickInterval       int     // OUTREACH_TICK_INTERVAL seconds
+ 	TickMaxEnqueue     int     // OUTREACH_TICK_MAX_ENQUEUE
+ 	SoftBounceMax      int     // OUTREACH_SOFT_BOUNCE_MAX
+@@ -45,6 +48,7 @@ func loadOutreach(get func(string) string) (OutreachSettings, error) {
+ 		{&o.GoExecutorSend, "GO_EXECUTOR_OUTREACH_SEND"},
+ 		{&o.GoExecutorInbound, "GO_EXECUTOR_OUTREACH_INBOUND"},
+ 		{&o.InboundPollEnabled, "OUTREACH_INBOUND_POLL_ENABLED"},
++		{&o.TrackOpens, "OUTREACH_TRACK_OPENS"},
+ 	} {
+ 		if *b.dst, err = boolVar(get, b.key, false); err != nil {
+ 			return o, err
+@@ -88,6 +92,7 @@ func loadOutreach(get func(string) string) (OutreachSettings, error) {
+ 			*r.dst = f
+ 		}
+ 	}
++	o.UTMHosts = strings.ToLower(strings.TrimSpace(get("OUTREACH_UTM_HOSTS")))
+ 	o.PublicBaseURL = strings.TrimRight(strings.TrimSpace(get("OUTREACH_PUBLIC_BASE_URL")), "/")
+ 	if o.PublicBaseURL == "" {
+ 		o.PublicBaseURL = "http://localhost:8000"
+diff --git a/apps/backend-go/internal/outreachsend/handler.go b/apps/backend-go/internal/outreachsend/handler.go
+index 1fc53720..dfc726af 100644
+--- a/apps/backend-go/internal/outreachsend/handler.go
++++ b/apps/backend-go/internal/outreachsend/handler.go
+@@ -49,6 +49,8 @@ type Handler struct {
+ 	BillingEnabled bool    // BILLING_ENABLED
+ 	SendCostUSD    float64 // OUTREACH_SEND_COST_USD
+ 	Thresholds     outreachstore.Thresholds
++	TrackOpens     bool     // OUTREACH_TRACK_OPENS
++	UTMHosts       []string // OUTREACH_UTM_HOSTS
+ 	Now            func() time.Time
+ 	JobTimeout     time.Duration
+ 	Log            *slog.Logger
+@@ -432,6 +434,9 @@ func (h *Handler) run(ctx context.Context, ws string, j *job, cost float64, paid
+ 	}
+ 
+ 	// 9. build the message (footer and List-Unsubscribe in both parts).
++	if seq != nil {
++		bodyHTML = smtpmail.TagLinks(bodyHTML, h.UTMHosts, seq.Name, j.StepNumber)
++	}
+ 	footer := outreachcfg.Footer(ctx, h.Secrets, ws)
+ 	var htmlBody, textBody string
+ 	var headers map[string]string
+@@ -447,6 +452,12 @@ func (h *Handler) run(ctx context.Context, ws string, j *job, cost float64, paid
+ 		if buildErr == nil {
+ 			_, textBody, _, buildErr = smtpmail.Build(footer, unsub, bodyRaw)
+ 		}
++		if buildErr == nil && h.TrackOpens {
++			var src string
++			if src, buildErr = h.Signer.OpenURL(ws, idem); buildErr == nil {
++				htmlBody += smtpmail.OpenPixel(src)
++			}
++		}
+ 	}
+ 	if buildErr != nil {
+ 		release()
+diff --git a/apps/backend-go/internal/outreachsend/opens_integration_test.go b/apps/backend-go/internal/outreachsend/opens_integration_test.go
+new file mode 100644
+index 00000000..2e025ad3
+--- /dev/null
++++ b/apps/backend-go/internal/outreachsend/opens_integration_test.go
+@@ -0,0 +1,76 @@
++//go:build integration
++
++package outreachsend
++
++import (
++	"context"
++	"regexp"
++	"strings"
++	"testing"
++
++	"github.com/jackc/pgx/v5"
++
++	"github.com/debpalash/OpenGTM/apps/backend-go/internal/outreachstore"
++)
++
++var pixelRe = regexp.MustCompile(`<img src="https://app\.example\.com/api/outreach/open/([^"]+)"`)
++
++// The whole path: the mail carries a signed image and tagged links, loading the
++// image marks that mail opened, and the numbers show up per mail. No limit or
++// count that reads status='sent' may move.
++func TestOpenTrackingAndPerformance(t *testing.T) {
++	e := newEnv(t, uniqWS(t))
++	e.seedBasic(t)
++	e.exec(t, `UPDATE outreach_sequences SET name='Just funded', steps=$2::json WHERE workspace_id=$1`, e.ws,
++		strings.Replace(defSteps, "<p>Hello", `<a href=\"https://www.prodtus.com/x\">See</a><p>Hello`, 1))
++	e.h.TrackOpens, e.h.UTMHosts = true, []string{"prodtus.com"}
++	ctx := context.Background()
++	if err := e.h.Handle(ctx, e.payload(nil)); err != nil {
++		t.Fatal(err)
++	}
++	parts := mimeParts(t, e.mail.calls[0].msg)
++	m := pixelRe.FindStringSubmatch(parts["text/html"])
++	if m == nil || strings.Contains(parts["text/plain"], "/api/outreach/open/") {
++		t.Fatalf("pixel must be in the HTML part only:\n%s\n%s", parts["text/html"], parts["text/plain"])
++	}
++	if !strings.Contains(parts["text/html"], "utm_campaign=just-funded&amp;utm_content=mail-1") {
++		t.Fatalf("links not tagged:\n%s", parts["text/html"])
++	}
++	ws, key, ok := e.h.Signer.VerifyOpen(m[1])
++	if !ok || ws != e.ws || key != e.idem(1, 0) {
++		t.Fatalf("token %q %q %v", ws, key, ok)
++	}
++	mark := func() (hit bool) {
++		e.tx(t, func(tx pgx.Tx) {
++			var err error
++			if hit, err = outreachstore.MarkSendOpened(ctx, tx, ws, key); err != nil {
++				t.Fatal(err)
++			}
++		})
++		return
++	}
++	e.exec(t, `UPDATE outreach_sends SET sent_at=now() WHERE workspace_id=$1`, e.ws)
++	if mark() {
++		t.Fatal("a load at handoff is a scanner, not an open")
++	}
++	e.exec(t, `UPDATE outreach_sends SET sent_at=now()-interval '5 minutes' WHERE workspace_id=$1`, e.ws)
++	if !mark() || mark() {
++		t.Fatal("the first load counts, the second does not")
++	}
++	e.tx(t, func(tx pgx.Tx) {
++		if n, _ := outreachstore.SentCountLastHour(ctx, tx, e.ws); n != 1 {
++			t.Errorf("an open must not free up the hourly limit: %d", n)
++		}
++		if st, err := outreachstore.SequenceStats(ctx, tx, e.ws, "seq-1"); err != nil || st["opened"] != 1 || st["total"] != 1 {
++			t.Errorf("stats %v err=%v", st, err)
++		}
++		p, err := outreachstore.Performance(ctx, tx, e.ws)
++		if err != nil || len(p) != 1 || p[0].Steps != 3 || p[0].Enrolled != 1 || p[0].Opened != 1 || p[0].Replied != 0 ||
++			len(p[0].Mails) != 1 || p[0].Mails[0] != (outreachstore.StepPerformance{StepNumber: 0, Sent: 1, Opened: 1}) {
++			t.Errorf("performance %+v err=%v", p, err)
++		}
++		if p, err := outreachstore.Performance(ctx, tx, "someone-else"); err != nil || len(p) != 0 {
++			t.Errorf("another workspace sees %+v err=%v", p, err)
++		}
++	})
++}
+diff --git a/apps/backend-go/internal/outreachstore/opens.go b/apps/backend-go/internal/outreachstore/opens.go
+new file mode 100644
+index 00000000..5400cecf
+--- /dev/null
++++ b/apps/backend-go/internal/outreachstore/opens.go
+@@ -0,0 +1,95 @@
++package outreachstore
++
++import (
++	"context"
++
++	"github.com/jackc/pgx/v5"
++)
++
++// MarkSendOpened stamps opened_at once. The status is left alone: every sending
++// limit and count reads status='sent'. A load within ten seconds of the handoff
++// is a mail scanner, not a reader, and a send that is not out yet has no reader.
++func MarkSendOpened(ctx context.Context, tx pgx.Tx, wsID, idemKey string) (bool, error) {
++	tag, err := tx.Exec(ctx, `UPDATE outreach_sends SET opened_at=now(), updated_at=now()
++	  WHERE workspace_id=$1 AND idempotency_key=$2 AND status='sent' AND opened_at IS NULL
++	    AND sent_at <= now() - interval '10 seconds'`, wsID, idemKey)
++	return err == nil && tag.RowsAffected() > 0, err
++}
++
++// openedPeople counts the people who opened at least one mail of a sequence.
++func openedPeople(ctx context.Context, tx pgx.Tx, wsID, seqID string) (n int, err error) {
++	err = tx.QueryRow(ctx, `SELECT count(DISTINCT to_email) FROM outreach_sends
++	  WHERE workspace_id=$1 AND sequence_id=$2 AND opened_at IS NOT NULL`, wsID, seqID).Scan(&n)
++	return n, err
++}
++
++// StepPerformance is one mail of one sequence. A person counts once per mail.
++type StepPerformance struct {
++	StepNumber int `json:"step_number"`
++	Sent       int `json:"sent"`
++	Opened     int `json:"opened"`
++	Replied    int `json:"replied"`
++	Bounced    int `json:"bounced"`
++	Failed     int `json:"failed"`
++}
++
++// SequencePerformance is a sequence with its people and per-mail results.
++type SequencePerformance struct {
++	ID       string            `json:"id"`
++	Name     string            `json:"name"`
++	Status   string            `json:"status"`
++	Steps    int               `json:"steps"`
++	Enrolled int               `json:"enrolled"`
++	Opened   int               `json:"opened"`  // people who opened at least one mail
++	Replied  int               `json:"replied"` // people who replied
++	Mails    []StepPerformance `json:"mails"`
++}
++
++// Performance lists every sequence in the workspace with its per-mail results.
++func Performance(ctx context.Context, tx pgx.Tx, wsID string) ([]SequencePerformance, error) {
++	rows, err := tx.Query(ctx, `SELECT s.id, coalesce(s.name,''), coalesce(s.status,''),
++	    CASE WHEN json_typeof(s.steps::json)='array' THEN json_array_length(s.steps::json) ELSE 0 END,
++	    (SELECT count(*) FROM outreach_enrollments e WHERE e.workspace_id=s.workspace_id AND e.sequence_id=s.id),
++	    (SELECT count(DISTINCT x.to_email) FROM outreach_sends x WHERE x.workspace_id=s.workspace_id AND x.sequence_id=s.id AND x.opened_at IS NOT NULL),
++	    (SELECT count(DISTINCT x.to_email) FROM outreach_sends x WHERE x.workspace_id=s.workspace_id AND x.sequence_id=s.id AND x.replied_at IS NOT NULL)
++	  FROM outreach_sequences s WHERE s.workspace_id=$1 ORDER BY s.created_at, s.id`, wsID)
++	if err != nil {
++		return nil, err
++	}
++	out := []SequencePerformance{}
++	at := map[string]int{}
++	for rows.Next() {
++		p := SequencePerformance{Mails: []StepPerformance{}}
++		if err := rows.Scan(&p.ID, &p.Name, &p.Status, &p.Steps, &p.Enrolled, &p.Opened, &p.Replied); err != nil {
++			rows.Close()
++			return nil, err
++		}
++		at[p.ID] = len(out)
++		out = append(out, p)
++	}
++	if err := rows.Err(); err != nil {
++		return nil, err
++	}
++	rows, err = tx.Query(ctx, `SELECT sequence_id, coalesce(step_number,0),
++	    count(DISTINCT to_email) FILTER (WHERE sent_at IS NOT NULL),
++	    count(DISTINCT to_email) FILTER (WHERE opened_at IS NOT NULL),
++	    count(DISTINCT to_email) FILTER (WHERE replied_at IS NOT NULL),
++	    count(DISTINCT to_email) FILTER (WHERE status='bounced'),
++	    count(DISTINCT to_email) FILTER (WHERE status='failed')
++	  FROM outreach_sends WHERE workspace_id=$1 AND sequence_id IS NOT NULL GROUP BY 1,2 ORDER BY 1,2`, wsID)
++	if err != nil {
++		return nil, err
++	}
++	defer rows.Close()
++	for rows.Next() {
++		var id string
++		var m StepPerformance
++		if err := rows.Scan(&id, &m.StepNumber, &m.Sent, &m.Opened, &m.Replied, &m.Bounced, &m.Failed); err != nil {
++			return nil, err
++		}
++		if i, ok := at[id]; ok {
++			out[i].Mails = append(out[i].Mails, m)
++		}
++	}
++	return out, rows.Err()
++}
+diff --git a/apps/backend-go/internal/outreachstore/sends.go b/apps/backend-go/internal/outreachstore/sends.go
+index 4270377e..9629d56d 100644
+--- a/apps/backend-go/internal/outreachstore/sends.go
++++ b/apps/backend-go/internal/outreachstore/sends.go
+@@ -364,6 +364,9 @@ func SequenceStats(ctx context.Context, tx pgx.Tx, wsID, seqID string) (map[stri
+ 		return nil, err
+ 	}
+ 	stats["emails_sent"] = int(sent)
++	if stats["opened"], err = openedPeople(ctx, tx, wsID, seqID); err != nil {
++		return nil, err
++	}
+ 	c, err := q.OutreachSendSequenceCounters(ctx, gen.OutreachSendSequenceCountersParams{WorkspaceID: wsID, SequenceID: seqID})
+ 	if err == nil {
+ 		stats["bounce_count"] = int(c.BounceCount)
+diff --git a/apps/backend-go/internal/outreachtoken/open.go b/apps/backend-go/internal/outreachtoken/open.go
+new file mode 100644
+index 00000000..9ac299c6
+--- /dev/null
++++ b/apps/backend-go/internal/outreachtoken/open.go
+@@ -0,0 +1,49 @@
++package outreachtoken
++
++import (
++	"crypto/subtle"
++	"encoding/json"
++	"errors"
++	"strings"
++	"unicode/utf8"
++)
++
++// openDomain separates open-tracking signatures from unsubscribe ones: ':' is
++// not in the base64url alphabet, so neither token verifies as the other.
++const openDomain = "open:"
++
++type openPayload struct {
++	Key string `json:"k"`
++	WS  string `json:"ws"`
++}
++
++// OpenURL returns the tracking-image address for one send. It names the send
++// only by its idempotency key: no address or name is in the link.
++func (s *Signer) OpenURL(workspaceID, idemKey string) (string, error) {
++	if workspaceID == "" || idemKey == "" || !utf8.ValidString(workspaceID) || !utf8.ValidString(idemKey) {
++		return "", errors.New("outreachtoken: open token needs a workspace and a send key")
++	}
++	raw, err := json.Marshal(openPayload{Key: idemKey, WS: workspaceID})
++	if err != nil {
++		return "", err
++	}
++	body := b64.EncodeToString(raw)
++	return strings.TrimRight(s.base, "/") + "/api/outreach/open/" + body + "." + s.sign(openDomain+body) + ".gif", nil
++}
++
++// VerifyOpen checks a tracking-image token (with or without ".gif").
++func (s *Signer) VerifyOpen(token string) (workspaceID, idemKey string, ok bool) {
++	body, sig, found := strings.Cut(strings.TrimSuffix(token, ".gif"), ".")
++	if !found || subtle.ConstantTimeCompare([]byte(sig), []byte(s.sign(openDomain+body))) != 1 {
++		return "", "", false
++	}
++	raw, err := b64.DecodeString(body)
++	if err != nil {
++		return "", "", false
++	}
++	var p openPayload
++	if json.Unmarshal(raw, &p) != nil || p.WS == "" || p.Key == "" {
++		return "", "", false
++	}
++	return p.WS, p.Key, true
++}
+diff --git a/apps/backend-go/internal/outreachtoken/open_test.go b/apps/backend-go/internal/outreachtoken/open_test.go
+new file mode 100644
+index 00000000..f56a06ea
+--- /dev/null
++++ b/apps/backend-go/internal/outreachtoken/open_test.go
+@@ -0,0 +1,38 @@
++package outreachtoken
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestOpenToken(t *testing.T) {
++	s := NewSigner([]byte("master"), "https://b.example/", 90, nil)
++	u, err := s.OpenURL("ws1", "seq|1|2")
++	if err != nil {
++		t.Fatal(err)
++	}
++	const prefix = "https://b.example/api/outreach/open/"
++	if !strings.HasPrefix(u, prefix) || !strings.HasSuffix(u, ".gif") {
++		t.Fatalf("url %q", u)
++	}
++	tok := strings.TrimPrefix(u, prefix)
++	if ws, k, ok := s.VerifyOpen(tok); !ok || ws != "ws1" || k != "seq|1|2" {
++		t.Fatalf("got %q %q %v", ws, k, ok)
++	}
++	for _, bad := range []string{"", ".", "x.y", tok[1:], strings.TrimSuffix(tok, ".gif") + "x"} {
++		if _, _, ok := s.VerifyOpen(bad); ok {
++			t.Fatalf("accepted %q", bad)
++		}
++	}
++	// The two token kinds must never stand in for each other.
++	if _, ok := s.Verify(strings.TrimSuffix(tok, ".gif"), true); ok {
++		t.Fatal("open token accepted as unsubscribe token")
++	}
++	unsub, _ := s.Make("ws1", "a@b.example", "seq", nil)
++	if _, _, ok := s.VerifyOpen(unsub); ok {
++		t.Fatal("unsubscribe token accepted as open token")
++	}
++	if _, err := s.OpenURL("ws1", ""); err == nil {
++		t.Fatal("empty key accepted")
++	}
++}
+diff --git a/apps/backend-go/internal/smtpmail/track.go b/apps/backend-go/internal/smtpmail/track.go
+new file mode 100644
+index 00000000..c62cffec
+--- /dev/null
++++ b/apps/backend-go/internal/smtpmail/track.go
+@@ -0,0 +1,67 @@
++package smtpmail
++
++import (
++	"html"
++	"net/url"
++	"regexp"
++	"strconv"
++	"strings"
++)
++
++// OpenPixel is the invisible image whose download records an open.
++func OpenPixel(src string) string {
++	return `<img src="` + pyHTMLEscape(src) + `" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px">`
++}
++
++var hrefRe = regexp.MustCompile(`(?i)(<a\b[^>]*?\shref\s*=\s*)("[^"]*"|'[^']*')`)
++
++// TagLinks adds campaign tags (utm_*) to the links that point at one of our own
++// hosts (or a subdomain), so web analytics can credit a visit to one mail of one
++// sequence (step 0 is mail-1). Tags already in a link are kept; other sites' links
++// are untouched.
++func TagLinks(bodyHTML string, hosts []string, campaign string, step int) string {
++	if len(hosts) == 0 {
++		return bodyHTML
++	}
++	return hrefRe.ReplaceAllStringFunc(bodyHTML, func(m string) string {
++		p := hrefRe.FindStringSubmatch(m)
++		q, raw := p[2][:1], html.UnescapeString(p[2][1:len(p[2])-1])
++		u, err := url.Parse(strings.TrimSpace(raw))
++		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || !ownHost(u.Hostname(), hosts) {
++			return m
++		}
++		have := u.Query()
++		var add []string
++		for _, kv := range [][2]string{{"utm_source", "boomerang"}, {"utm_medium", "email"},
++			{"utm_campaign", CampaignSlug(campaign)}, {"utm_content", "mail-" + strconv.Itoa(step+1)}} {
++			if !have.Has(kv[0]) && kv[1] != "" {
++				add = append(add, kv[0]+"="+url.QueryEscape(kv[1]))
++			}
++		}
++		if len(add) == 0 {
++			return m
++		}
++		if u.RawQuery != "" {
++			u.RawQuery += "&"
++		}
++		u.RawQuery += strings.Join(add, "&")
++		return p[1] + q + pyHTMLEscape(u.String()) + q
++	})
++}
++
++func ownHost(h string, hosts []string) bool {
++	h = strings.ToLower(h)
++	for _, own := range hosts {
++		if h == own || strings.HasSuffix(h, "."+own) {
++			return true
++		}
++	}
++	return false
++}
++
++var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
++
++// CampaignSlug is the utm_campaign value of a sequence name.
++func CampaignSlug(name string) string {
++	return strings.Trim(slugRe.ReplaceAllString(strings.ToLower(name), "-"), "-")
++}
+diff --git a/apps/backend-go/internal/smtpmail/track_test.go b/apps/backend-go/internal/smtpmail/track_test.go
+new file mode 100644
+index 00000000..73bb206a
+--- /dev/null
++++ b/apps/backend-go/internal/smtpmail/track_test.go
+@@ -0,0 +1,25 @@
++package smtpmail
++
++import "testing"
++
++func TestTagLinks(t *testing.T) {
++	hosts := []string{"prodtus.com"}
++	const tags = "utm_source=boomerang&amp;utm_medium=email&amp;utm_campaign=just-funded&amp;utm_content=mail-2"
++	for _, c := range [][2]string{
++		{`<a href="https://prodtus.com/x">a</a>`, `<a href="https://prodtus.com/x?` + tags + `">a</a>`},
++		{`<a class="b" href='https://www.prodtus.com/?a=1&amp;b=2#top'>a</a>`, `<a class="b" href='https://www.prodtus.com/?a=1&amp;b=2&amp;` + tags + `#top'>a</a>`},
++		{`<a href="https://other.example/">a</a>`, `<a href="https://other.example/">a</a>`},
++		{`<a href="https://notprodtus.com/">a</a>`, `<a href="https://notprodtus.com/">a</a>`},
++		{`<a href="mailto:a@prodtus.com">a</a>`, `<a href="mailto:a@prodtus.com">a</a>`},
++		{`<a href="https://prodtus.com/?utm_source=x&amp;utm_medium=y&amp;utm_campaign=z&amp;utm_content=w">a</a>`, `<a href="https://prodtus.com/?utm_source=x&amp;utm_medium=y&amp;utm_campaign=z&amp;utm_content=w">a</a>`},
++		{`<img src="https://prodtus.com/a.png">`, `<img src="https://prodtus.com/a.png">`},
++	} {
++		if got := TagLinks(c[0], hosts, "Just funded!", 1); got != c[1] {
++			t.Errorf("\n in  %s\n got %s\n want %s", c[0], got, c[1])
++		}
++	}
++	in := `<a href="https://prodtus.com/">a</a>`
++	if got := TagLinks(in, nil, "x", 1); got != in {
++		t.Errorf("no hosts must change nothing: %s", got)
++	}
++}
