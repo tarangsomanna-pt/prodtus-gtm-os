@@ -18,11 +18,11 @@ export const DEFAULT_FEEDS: Feed[] = [
   { name: "Inc42", url: "https://inc42.com/feed/", country: "India" },
   { name: "Entrackr", url: "https://entrackr.com/rss", country: "India" },
   { name: "Wamda", url: "https://www.wamda.com/feed" },
-  { name: "The SaaS News", url: "https://www.thesaasnews.com/rss.xml" },
-  { name: "Google News UAE funding", url: google('(SaaS OR software) (raises OR secures) (Dubai OR "Abu Dhabi" OR UAE)', "AE"), country: "United Arab Emirates" },
-  { name: "Google News India funding", url: google("SaaS startup raises (seed OR pre-series OR series) India", "IN"), country: "India" },
-  { name: "Google News UAE leaders", url: google('(SaaS OR software) appoints ("chief revenue officer" OR "head of sales" OR CEO) (Dubai OR UAE)', "AE"), country: "United Arab Emirates" },
-  { name: "Google News India leaders", url: google('SaaS appoints ("chief revenue officer" OR "head of sales" OR "VP sales") India', "IN"), country: "India" },
+  { name: "Google News UAE funding", url: google('(SaaS OR software OR AI OR platform) (raises OR secures) (Dubai OR "Abu Dhabi" OR UAE) startup', "AE"), country: "United Arab Emirates" },
+  { name: "Google News India funding", url: google("(B2B OR SaaS OR AI) startup (raises OR secures OR bags) India", "IN"), country: "India" },
+  { name: "Google News India rounds", url: google("startup raises crore (AI OR SaaS OR software)", "IN"), country: "India" },
+  { name: "Google News UAE leaders", url: google('(SaaS OR software OR AI) appoints ("chief revenue officer" OR "head of sales" OR CEO) (Dubai OR UAE)', "AE"), country: "United Arab Emirates" },
+  { name: "Google News India leaders", url: google("(SaaS OR software OR AI) appoints chief revenue officer India", "IN"), country: "India" },
 ];
 
 export type FinderOptions = { feeds?: Feed[]; maxNew?: number; maxAgeDays?: number; now?: () => Date; fetcher?: Fetcher; executionId?: string };

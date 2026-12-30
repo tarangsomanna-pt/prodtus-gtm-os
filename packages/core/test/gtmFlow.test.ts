@@ -35,6 +35,9 @@ describe("signals", () => {
   it("reads who did what from a headline, or says nothing", () => {
     expect(signalFromNews(news("Dubai-based SaaS startup Acme Labs raises $3M seed round"), {})).toMatchObject({ company: "Acme Labs", type: "FUNDING", country: "United Arab Emirates", software: true });
     expect(signalFromNews(news("Zentrix appoints Asha Rao as Chief Revenue Officer to grow its software sales in India"), {})).toMatchObject({ company: "Zentrix", type: "NEW_LEADER", country: "India" });
+    expect(signalFromNews(news("Roots Ventures leads $2.5 Mn seed round in SaaS startup Zentrix"), { country: "India" })).toMatchObject({ company: "Zentrix", type: "FUNDING" });
+    expect(signalFromNews(news("Big Group-Backed Zentrix raises Rs 12 crore for its AI platform"), {})).toMatchObject({ company: "Zentrix" });
+    for (const t of ["Acme Capital raises $20 million for second fund backing SaaS startups", "Acme Labs set to raise $6 Mn for its AI platform", "Acme Labs closes $5M IPO for its software"]) expect(signalFromNews(news(t), {})).toBeUndefined();
     expect(signalFromNews(news("Why SaaS valuations are changing"), {})).toBeUndefined();
     expect(signalFromNews(news("Minister raises concerns about software exports"), {})).toBeUndefined();
   });

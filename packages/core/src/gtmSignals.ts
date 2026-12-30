@@ -88,12 +88,14 @@ const LEAD_VERB = "appoints|names|hires|ropes in|onboards";
 const LAUNCH_VERB = "launches|unveils|rolls out";
 const EXPAND_VERB = "expands|enters|opens|sets up";
 const MONEY = /(\$|₹|\brs\.?\s?\d|\binr\b|\busd\b|\baed\b|\bdh\s?\d|\d+(\.\d+)?\s?(k|m|mn|million|cr|crore|lakh|bn|billion)\b|\bseed\b|\bseries [a-e]\b|\bpre-series\b|\bangel\b)/i;
+/** Investors' own funds, stock-market listings, round-ups and rumours. */
+const NOT_A_COMPANY_ROUND = /\b(fund (i{1,3}|iv|v|\d)|(first|second|third|new|debut) fund|venture capital fund|ipo|drhp|startups? (raised|funding)|funding (wrap|tracker|and acquisitions)|roundup|in talks|set to raise|to raise|this week)\b/i;
 const LEADER = /\b(chief|ceo|cro|cto|cpo|cmo|vp|vice president|head of|president|country (head|manager)|managing director)\b/i;
 const GENERIC = new Set("the exclusive breaking uae uae's dubai dubai's india india's indian abu dhabi saudi mena bengaluru mumbai delhi pune hyderabad chennai startup start-up startups platform firm company maker provider saas ai fintech edtech healthtech proptech agritech insurtech b2b tech software enterprise deeptech cybersecurity based ex-google how why".split(" "));
 
 /** The name just before the verb: "Dubai-based SaaS startup Acme Labs raises" gives "Acme Labs". */
 export function subjectName(before: string): string {
-  const words = before.replace(/["“”‘’]/g, "").replace(/^[^:]{0,30}:\s*/, "").trim().split(/\s+/);
+  const words = before.replace(/["“”‘’]/g, "").replace(/^.*-backed\s+/i, "").replace(/^[^:]{0,30}:\s*/, "").trim().split(/\s+/);
   const run: string[] = [];
   for (let i = words.length - 1; i >= 0 && run.length < 4; i--) {
     const w = words[i]!.replace(/,$/, "");
@@ -113,7 +115,7 @@ export type FoundSignal = { company: string; type: SignalType; title: string; li
 export function signalFromNews(item: NewsItem & { description?: string }, feed: { country?: string }): FoundSignal | undefined {
   const title = (item.title.split("\n")[0] ?? "").replace(/\s+-\s+[^-]{2,40}$/, "").trim();
   const t = Date.parse(item.pubDate);
-  if (!title || !Number.isFinite(t)) return undefined;
+  if (!title || !Number.isFinite(t) || NOT_A_COMPANY_ROUND.test(title)) return undefined;
   const text = `${title} ${s(item.description).replace(/<[^>]+>/g, " ")}`;
   let type: SignalType | undefined, company = "";
   const cut = (verbs: string) => title.match(new RegExp(`^(.{2,90}?)\\s+(?:${verbs})\\b(.*)$`, "i"));
@@ -122,6 +124,10 @@ export function signalFromNews(item: NewsItem & { description?: string }, feed: 
   if (!type && (m = cut(LEAD_VERB)) && LEADER.test(m[2] ?? "")) { type = "NEW_LEADER"; company = subjectName(m[1]!); }
   if (!type && (m = cut(EXPAND_VERB)) && /\b(office|market|operations|middle east|gcc|uae|dubai|india)\b/i.test(m[2] ?? "")) { type = "EXPANSION"; company = subjectName(m[1]!); }
   if (!type && (m = cut(LAUNCH_VERB)) && SOFTWARE.test(m[2] ?? "")) { type = "LAUNCH"; company = subjectName(m[1]!); }
+  if (!type) {
+    const led = title.match(/\b(?:leads?|led)\b.{2,40}\bround (?:in|of|for)\s+(.{2,70})$/i);
+    if (led && MONEY.test(title)) (type = "FUNDING"), (company = subjectName(led[1]!));
+  }
   if (!type || coreName(company).replace(/[^a-z0-9]/g, "").length < 3) return undefined;
   return { company, type, title: title.slice(0, 280), link: item.link, date: new Date(t).toISOString().slice(0, 10), country: countryFromText(text) ?? feed.country, software: SOFTWARE.test(text) };
 }
