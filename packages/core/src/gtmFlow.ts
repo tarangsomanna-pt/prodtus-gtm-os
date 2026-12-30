@@ -252,7 +252,9 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
   const seenSignal = new Set(signals.map((g) => `${g.companyId}|${url(g.sourceLink) || s(g.name)}`));
   for (const r of state.signals) {
     const type = STATE_TYPE[r.category ?? ""], c = companyById.get(r.company_id ?? "");
-    if (spent() || !type || !c || !["new", "confirmed"].includes(r.status ?? "")) continue;
+    // News search finds companies by name, so a namesake's headline can be filed under this one: a person confirms first.
+    const byName = /\/\/news\.google\./.test(r.source_url ?? "");
+    if (spent() || !type || !c || !(r.status === "confirmed" || (r.status === "new" && !byName))) continue;
     const name = `${s(c.name)}: ${s(r.title)}`.slice(0, 200), key = `${c.id}|${s(r.source_url) || name}`;
     if (seenSignal.has(key)) continue;
     seenSignal.add(key);

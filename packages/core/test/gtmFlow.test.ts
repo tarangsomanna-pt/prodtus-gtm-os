@@ -120,6 +120,14 @@ describe("gtm flow", () => {
     expect(mailsFor("FUNDED").map((m) => m.delay_hours)).toEqual([0, 72, 96, 168]);
   });
 
+  it("takes news filed by company name only after a person confirmed it", async () => {
+    const w = world(), c = await w.company("Acme");
+    const row = (signal_id: string, status: string, source_url: string) => w.deps.store.append("signals", { signal_id, company_id: c.id, category: "funding", title: `${signal_id} raises $5M`, status, source_url, observed_at: "2026-12-28T00:00:00Z" } as any);
+    await row("a", "new", "https://news.google.com/rss/articles/a"); await row("b", "confirmed", "https://news.google.com/rss/articles/b"); await row("c", "new", "https://acme.example/news");
+    await w.run({ maxWrites: 500 });
+    expect(w.all(w.tw.signals).map((g) => g.summary).sort()).toEqual(["b raises $5M", "c raises $5M"]);
+  });
+
   it("runs an active campaign: Boomerang person, one task at a time, events decide the next", async () => {
     const w = world();
     const c = await w.company("Acme"); const p = await w.person("Asha", c.id); await w.person("Ben", c.id, { prodtusBuyingRole: "TECH_PRODUCT" });
