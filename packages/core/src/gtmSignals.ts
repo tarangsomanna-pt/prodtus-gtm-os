@@ -94,6 +94,8 @@ const NOT_A_COMPANY_ROUND = /\b(fund (i{1,3}|iv|v|\d)|(first|second|third|new|de
 const TOO_BIG = /(\$|usd\s?)\s?\d{3,}(\.\d+)?\s?(m|mn|million)\b|\d\s?(b|bn|billion)\b/i;
 /** The headline itself has to point at the UAE or India: search feeds for a country also carry everybody else's news. */
 const countryInHeadline = (t: string) => countryFromText(t) ?? (/₹|\brs\.?\s?\d|\b(crore|lakh|inr)\b|\d\s?cr\b/i.test(t) ? "India" : /\b(aed|emirat\w*|hub71|difc|adgm)\b|\bdhs?\s?\d/i.test(t) ? "United Arab Emirates" : undefined);
+/** Founder profiles ("19-year-old raises…", "Meet the entrepreneur who raised…") name no company. */
+const NOT_A_NAME = /year-old|\b(who|entrepreneur|founder|duo)$|^(and|he|she|they|it|student|dropout)$/i;
 const FROM_ELSEWHERE = /^(\W*)(saudi|riyadh|egypt|cairo|morocc|jordan|kuwait|qatar|bahrain|oman|lebanon|pakistan|turk|israel|singapore|london|uk|us|american|british|chinese|african|nigeria|kenya)/i;
 const LEADER = /\b(chief|ceo|cro|cto|cpo|cmo|vp|vice president|head of|president|country (head|manager)|managing director)\b/i;
 const GENERIC = new Set("the exclusive breaking uae uae's dubai dubai's india india's indian abu dhabi saudi mena bengaluru mumbai delhi pune hyderabad chennai startup start-up startups platform firm company maker provider saas ai fintech edtech healthtech proptech agritech insurtech b2b tech software enterprise deeptech cybersecurity based ex-google how why".split(" "));
@@ -133,7 +135,7 @@ export function signalFromNews(item: NewsItem & { description?: string }, feed: 
     const led = title.match(/\b(?:leads?|led)\b.{2,40}\bround (?:in|of|for)\s+(.{2,70})$/i);
     if (led && MONEY.test(title)) (type = "FUNDING"), (company = subjectName(led[1]!));
   }
-  if (!type || !/[a-z]/i.test(company) || coreName(company).replace(/[^a-z0-9]/g, "").length < 3) return undefined;
+  if (!type || !/[a-z]/i.test(company) || NOT_A_NAME.test(company) || coreName(company).replace(/[^a-z0-9]/g, "").length < 3) return undefined;
   return { company, type, title: title.slice(0, 280), link: item.link, date: new Date(t).toISOString().slice(0, 10), country: feed.search ? countryInHeadline(title) : countryFromText(text) ?? feed.country, software: SOFTWARE.test(text) };
 }
 

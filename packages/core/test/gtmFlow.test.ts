@@ -43,7 +43,7 @@ describe("signals", () => {
     expect(signalFromNews(news("Dubai’s Zentrix unveils $2M pre-seed for AI agents"), search)).toMatchObject({ company: "Zentrix", type: "FUNDING", country: "United Arab Emirates" });
     expect(signalFromNews(news("Zentrix raises ₹15 Cr for its AI platform"), search)).toMatchObject({ company: "Zentrix", country: "India" });
     expect(signalFromNews(news("Zentrix raises $4M for its AI platform"), search)?.country).toBeUndefined();
-    for (const t of ["Saudi startup Zentrix raises $4M for AI agents in the UAE", "Zentrix lands $1.3B for AI data centres in Abu Dhabi", "Zentrix secures $400M for AI in India"]) expect(signalFromNews(news(t), search)).toBeUndefined();
+    for (const t of ["Saudi startup Zentrix raises $4M for AI agents in the UAE", "Zentrix lands $1.3B for AI data centres in Abu Dhabi", "Zentrix secures $400M for AI in India", "19-year-old raises Rs 23 crore for his AI startup", "Meet the Indian Entrepreneur Who Raised ₹26 Crore For His AI Startup", "He left college to build an AI startup and raised over Rs 10 crore"]) expect(signalFromNews(news(t), search)).toBeUndefined();
     expect(signalFromNews(news("Why SaaS valuations are changing"), {})).toBeUndefined();
     expect(signalFromNews(news("Minister raises concerns about software exports"), {})).toBeUndefined();
   });
