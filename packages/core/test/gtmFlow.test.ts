@@ -126,6 +126,16 @@ describe("gtm flow", () => {
     expect(mailsFor("FUNDED").map((m) => m.delay_hours)).toEqual([0, 72, 96, 168]);
   });
 
+  it("serves people already in a campaign even while a big backlog waits", async () => {
+    const w = world(), c = await w.company("Acme"); await w.person("Asha", c.id); w.signal("s1", { companyId: c.id });
+    await w.run({ maxWrites: 500 }); w.activate("FUNDED"); await w.run();
+    for (let i = 0; i < 30; i++) w.signal(`x${i}`, { companyId: (await w.company(`Other${i}`)).id });
+    w.clock.at = "2027-01-01";
+    const r = await w.run({ maxWrites: 20 });
+    expect(r.more_to_do).toBe(true);
+    expect(w.all(w.tw.tasks).map((t) => t.prodtusChannel)).toEqual(["LINKEDIN_CONNECT"]);
+  });
+
   it("takes news filed by company name only after a person confirmed it", async () => {
     const w = world(), c = await w.company("Acme");
     const row = (signal_id: string, status: string, source_url: string) => w.deps.store.append("signals", { signal_id, company_id: c.id, category: "funding", title: `${signal_id} raises $5M`, status, source_url, observed_at: "2026-12-28T00:00:00Z" } as any);

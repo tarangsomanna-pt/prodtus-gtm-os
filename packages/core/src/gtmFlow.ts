@@ -33,12 +33,12 @@ const ONE = { gtmCampaigns: "GtmCampaign", gtmCampaignSteps: "GtmCampaignStep", 
 type Plural = keyof typeof ONE;
 export class X3 {
   writes = 0;
-  constructor(private readonly deps: ProcessDeps, private readonly maxWrites: number, private readonly paceMs: number) {}
+  constructor(private readonly deps: ProcessDeps, readonly limit: number, private readonly paceMs: number) {}
   private async call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
     if (this.paceMs) await new Promise((r) => setTimeout(r, this.paceMs)); // X3 allows 100 requests a minute for all workflows together
     return this.deps.twenty["call"]<T>(method, path, body, method === "POST");
   }
-  get full() { return this.writes >= this.maxWrites; }
+  get full() { return this.writes >= this.limit; }
   async list(p: Plural, filter?: string): Promise<Rec[]> {
     const out: Rec[] = [];
     let cursor = "";
@@ -180,6 +180,8 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
   const correlationId = randomUUID();
   const x3 = new X3(deps, opts.maxWrites ?? 120, opts.paceMs ?? 0);
   const spent = () => x3.full || Date.now() - t0 > (opts.budgetMs ?? 230_000);
+  // Preparing new companies and people stops earlier, so a big backlog never holds up people already in a campaign.
+  const backlogDone = () => x3.writes >= x3.limit * 0.7 || Date.now() - t0 > (opts.budgetMs ?? 230_000) * 0.65;
   const done: Record<string, number> = {};
   const count = (k: string, n = 1) => { if (n) done[k] = (done[k] ?? 0) + n; };
   const failures: string[] = [];
@@ -254,7 +256,7 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
     const type = STATE_TYPE[r.category ?? ""], c = companyById.get(r.company_id ?? "");
     // News search finds companies by name, so a namesake's headline can be filed under this one: a person confirms first.
     const byName = /\/\/news\.google\./.test(r.source_url ?? "");
-    if (spent() || !type || !c || !(r.status === "confirmed" || (r.status === "new" && !byName))) continue;
+    if (backlogDone() || !type || !c || !(r.status === "confirmed" || (r.status === "new" && !byName))) continue;
     const name = `${s(c.name)}: ${s(r.title)}`.slice(0, 200), key = `${c.id}|${s(r.source_url) || name}`;
     if (seenSignal.has(key)) continue;
     seenSignal.add(key);
@@ -264,7 +266,7 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
     });
   }
   for (const g of signals) {
-    if (spent()) break;
+    if (backlogDone()) break;
     if (g.companyId || !s(g.foundCompanyName) || g.flowStatus === "IGNORED") continue;
     await attempt(s(g.name), async () => {
       const domain = normaliseDomain(url(g.foundWebsite) || s(typeof g.foundWebsite === "string" ? g.foundWebsite : ""));
@@ -288,7 +290,7 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
   for (const g of signals) {
     const { dated, ...a } = ageSignal(g, today, opts.shelfLife);
     if (g.companyId && a.signalScore > 0 && s(g.signalStatus) !== "CLOSED") liveSignals.set(g.companyId, [...(liveSignals.get(g.companyId) ?? []), Object.assign(g, { _score: a.signalScore, _age: a.ageDays, _dated: dated })]);
-    if (!spent()) await attempt(s(g.name), async () => count("signals_aged", Number(await x3.patch("signals", g, a))));
+    if (!backlogDone()) await attempt(s(g.name), async () => count("signals_aged", Number(await x3.patch("signals", g, a))));
   }
 
   // ── What the person did: outcomes set on tasks, and results from Boomerang ──
@@ -359,7 +361,7 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
   const fetcher = opts.fetcher ?? redirectFetcher();
   const checkDue = companies.filter((c) => c.prodtusProspectStage !== "NOT_A_FIT" && normaliseDomain(url(c.domainName)) && !peopleAt(c.id).some(mailable) && (!s(c.prodtusContactCheckOn) || s(c.prodtusContactCheckOn).slice(0, 10) <= plusDays(today, -(opts.contactRecheckDays ?? 30))));
   for (const c of checkDue.slice(0, opts.contactChecksPerRun ?? 6)) {
-    if (spent()) break;
+    if (backlogDone()) break;
     await attempt(s(c.name), async () => {
       const domain = normaliseDomain(url(c.domainName))!;
       const home = await fetcher(`https://${domain}/`).catch(() => ({ status: 0, text: "" }));
@@ -414,12 +416,12 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
     if (eligible && camp && !st("REPLIED") && !st("MEETING_BOOKED")) {
       const g = cats.get(category);
       const reason = g ? (s(g.summary) || s(g.name)).slice(0, 400) : category === "NO_TOOL" ? "No CRM or sales tool was seen on their website" : (s(c.prodtusWhatTheySell) || s(c.prodtusFitReason) || "Good fit").slice(0, 400);
-      for (const e of mine.filter((x) => x.enrolmentStatus === "PLANNED" && x.campaignId !== camp.id)) if (!spent()) await attempt(s(e.name), async () => {
+      for (const e of mine.filter((x) => x.enrolmentStatus === "PLANNED" && x.campaignId !== camp.id)) if (!backlogDone()) await attempt(s(e.name), async () => {
         await x3.patch("gtmEnrolments", e, { campaignId: camp.id, reason, lastEvent: `${today}: moved to "${s(camp.name)}"` });
         count("moved_campaign");
       });
       for (const p of candidates) {
-        if (spent() || planned >= (opts.planPerRun ?? 25) || live.filter((e) => e.companyId === c.id).length >= (opts.peoplePerCompany ?? 2)) break;
+        if (backlogDone() || planned >= (opts.planPerRun ?? 25) || live.filter((e) => e.companyId === c.id).length >= (opts.peoplePerCompany ?? 2)) break;
         const past = enrolments.filter((e) => e.personId === p.id);
         if (past.some((e) => OPEN_ENROLMENT.has(e.enrolmentStatus) || e.enrolmentStatus === "NOT_INTERESTED" || s(e.startedOn || e.createdAt).slice(0, 10) > plusDays(today, -(opts.restDays ?? 90)))) continue;
         await attempt(nameOf(p), async () => {
@@ -434,7 +436,7 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
       : st("ACTIVE") || st("PAUSED") ? "IN_CAMPAIGN" : st("PLANNED") ? "READY"
       : mine.length ? "FINISHED"
       : !s(c.prodtusLastEnrichedAt) ? "NEEDS_ENRICHMENT" : !peopleAt(c.id).length ? "NEEDS_PEOPLE" : !candidates.length ? "NEEDS_CONTACT_INFO" : "READY";
-    if (!spent()) await attempt(s(c.name), async () => count("companies_updated", Number(await x3.patch("companies", c, { prodtusFlowStage: stage, prodtusCampaignCategory: category, prodtusSignalScore: score }))));
+    if (!backlogDone()) await attempt(s(c.name), async () => count("companies_updated", Number(await x3.patch("companies", c, { prodtusFlowStage: stage, prodtusCampaignCategory: category, prodtusSignalScore: score }))));
   }
 
   // ── Start people in campaigns a person has switched on, then hand out the next manual step ──
@@ -522,7 +524,7 @@ export async function runGtmFlow(deps: ProcessDeps, boomerang: OpenGtmConfig | u
     duration_ms: Date.now() - t0, correlation_id: correlationId, n8n_execution_id: opts.executionId ?? "", error_summary: failures.join("; ").slice(0, 300),
   });
   return {
-    companies: companies.length, people: people.length, signals: signals.length, enrolments: enrolments.length, writes: x3.writes, more_to_do: spent(),
+    companies: companies.length, people: people.length, signals: signals.length, enrolments: enrolments.length, writes: x3.writes, more_to_do: backlogDone() || spent(),
     boomerang_results: mailPeople !== undefined, sequences: sequenceOf.size, ...(note ? { boomerang_note: note } : {}), ...done, failed: failures.length, failures: failures.slice(0, 20),
   };
 }
